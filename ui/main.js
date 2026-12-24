@@ -540,7 +540,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'http://127.0.0.1:8787'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://algo.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
