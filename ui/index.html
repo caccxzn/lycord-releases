@@ -322,5 +322,17 @@
       </div>
     </section>
   </div>
+  <div id="authGate" class="auth-gate hidden" style="position:fixed;inset:0;z-index:999;display:none;place-items:center;background:#111318;color:#f2f3f5;">
+    <div style="width:min(380px,92vw);background:#1e2026;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:24px;">
+      <h2 style="margin:0 0 8px;">Entrar no Lycord</h2>
+      <p style="margin:0 0 16px;color:#b5bac1;font-size:13px;">Sua sessão foi encerrada. Faça login para continuar.</p>
+      <label style="display:block;font-size:12px;margin-bottom:4px;">E-mail ou nome da conta</label>
+      <input id="loginIdentifier" type="text" placeholder="voce@exemplo.com ou usuario.lyc" style="width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:#14161b;color:#fff;margin-bottom:10px;" />
+      <label style="display:block;font-size:12px;margin-bottom:4px;">Senha</label>
+      <input id="loginPassword" type="password" placeholder="••••••••" style="width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:#14161b;color:#fff;margin-bottom:14px;" />
+      <button type="button" onclick="submitQuickLogin()" style="width:100%;padding:10px;border:none;border-radius:8px;background:#5865f2;color:#fff;font-weight:700;cursor:pointer;">Entrar</button>
+      <div id="loginStatusMsg" style="margin-top:10px;font-size:12px;color:#f23f43;"></div>
+    </div>
+  </div>
 </body>
 </html>

@@ -1019,3 +1019,128 @@ if (typeof openProfileEditor !== "function") {
 if (typeof toggleSelfPopover !== "function") {
   window.toggleSelfPopover = (e) => { if (e) e.stopPropagation(); openSettings("account"); };
 }
+document.addEventListener("contextmenu", (e) => {
+  const target = e.target;
+  const isEditable = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+  if (!isEditable) {
+    e.preventDefault();
+  }
+}, { capture: true });
+
+function showAuthGateScreen() {
+  const shell = document.getElementById("appShell");
+  const gate = document.getElementById("authGate");
+  if (shell) {
+    shell.classList.add("hidden");
+    shell.style.display = "none";
+  }
+  if (gate) {
+    gate.classList.remove("hidden");
+    gate.style.display = "grid";
+  }
+}
+
+function hideAuthGateScreen() {
+  const shell = document.getElementById("appShell");
+  const gate = document.getElementById("authGate");
+  if (gate) {
+    gate.classList.add("hidden");
+    gate.style.display = "none";
+  }
+  if (shell) {
+    shell.classList.remove("hidden");
+    shell.style.display = "";
+  }
+}
+
+function logoutAccount() {
+  try {
+    localStorage.removeItem("lycord_session_v1");
+    localStorage.removeItem("lycord_token");
+    sessionStorage.clear();
+  } catch {}
+  if (typeof closeLogoutConfirm === "function") closeLogoutConfirm();
+  if (typeof closeSettings === "function") closeSettings();
+  showAuthGateScreen();
+}
+
+function confirmLogoutAccount() {
+  logoutAccount();
+}
+
+async function submitQuickLogin() {
+  const identifier = document.getElementById("loginIdentifier")?.value?.trim() || "";
+  const password = document.getElementById("loginPassword")?.value || "";
+  const statusEl = document.getElementById("loginStatusMsg");
+  if (!identifier || !password) {
+    if (statusEl) statusEl.textContent = "Preencha e-mail/usuário e senha.";
+    return;
+  }
+  try {
+    const baseUrl = (typeof AUTH_API_URL === "string" && AUTH_API_URL) ? AUTH_API_URL : "http://127.0.0.1:8787";
+    const res = await fetch(`${baseUrl}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier, password })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (statusEl) statusEl.textContent = data.error || "Falha ao entrar.";
+      return;
+    }
+    localStorage.setItem("lycord_session_v1", JSON.stringify(data));
+    if (statusEl) statusEl.textContent = "";
+    hideAuthGateScreen();
+    location.reload();
+  } catch {
+    if (statusEl) statusEl.textContent = "Não foi possível conectar ao servidor de autenticação.";
+  }
+}
+
+;(() => {
+  const blockMenu = (e) => {
+    const t = e.target;
+    const isInput = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+    if (!isInput) e.preventDefault();
+  };
+  document.addEventListener("contextmenu", blockMenu, { capture: true });
+  window.addEventListener("contextmenu", blockMenu, { capture: true });
+
+  function clearAllLycordSession() {
+    try {
+      const keysToRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && /lycord|auth|session|token/i.test(k)) keysToRemove.push(k);
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+      sessionStorage.clear();
+    } catch {}
+  }
+
+  function showLoginScreen() {
+    const shell = document.getElementById("appShell") || document.querySelector(".app-shell, .shell, main");
+    const gate = document.getElementById("authGate");
+    if (shell) {
+      shell.classList.add("hidden");
+      shell.style.display = "none";
+    }
+    if (gate) {
+      gate.classList.remove("hidden");
+      gate.style.display = "grid";
+    }
+  }
+
+  const doLogout = () => {
+    clearAllLycordSession();
+    try { if (typeof closeLogoutConfirm === "function") closeLogoutConfirm(); } catch {}
+    try { if (typeof closeSettings === "function") closeSettings(); } catch {}
+    showLoginScreen();
+    if (!document.getElementById("authGate")) {
+      location.reload();
+    }
+  };
+
+  window.logoutAccount = doLogout;
+  window.confirmLogoutAccount = doLogout;
+})();
