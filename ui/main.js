@@ -64,8 +64,17 @@ const servers = [];
 const friends = [];
 const pendingRequests = [];
 
-function saveProfile() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+let pushQueue = Promise.resolve();
+let localChanges = 0;
+
+function saveProfile(push = true) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(profile)); } catch {}
+  if (!push || !session) return;
+  localChanges++;
+  const body = { token: session.token, profile: { ...profile, servers: [...servers] } };
+  pushQueue = pushQueue
+    .then(() => api('/profile/save', body))
+    .catch(err => alert(`Não foi possível salvar o perfil: ${err.message}`));
 }
 
 function getActiveNote() {
@@ -249,11 +258,21 @@ function triggerLocalUpload() {
   document.getElementById('pickerFileInput').click();
 }
 
-function handlePickerFile(file) {
+async function handlePickerFile(file) {
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => applySelectedMedia(reader.result);
-  reader.readAsDataURL(file);
+  if (file.type === 'image/gif') {
+    if (file.size > 3 * 1024 * 1024) return alert('Use um GIF de até 3 MB.');
+    const reader = new FileReader();
+    reader.onload = () => applySelectedMedia(reader.result);
+    return reader.readAsDataURL(file);
+  }
+  const image = await createImageBitmap(file);
+  const scale = Math.min(1, (pickerTarget === 'banner' ? 1200 : 400) / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(image.width * scale);
+  canvas.height = Math.round(image.height * scale);
+  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+  applySelectedMedia(canvas.toDataURL('image/webp', 0.85));
 }
 
 function toggleGifLibrary() {
@@ -335,8 +354,34 @@ function renderBadges() {
 }
 
 function renderDms() {
-  const dmList = document.getElementById('dmList');
-  dmList.innerHTML = friends.length === 0 ? '<div class="dm-empty">Nenhuma conversa direta ainda.</div>' : '';
+  const list = document.getElementById('dmList');
+  list.innerHTML = friends.length ? '' : '<div class="dm-empty">Nenhuma conversa direta ainda.</div>';
+  friends.forEach(f => list.appendChild(friendRow(f)));
+}
+
+function friendRow(f, extra = '', actions = []) {
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:8px 4px';
+  const img = document.createElement('img');
+  img.className = 'avatar';
+  if (f.avatar) img.src = f.avatar;
+  const text = document.createElement('div');
+  text.style.cssText = 'flex:1;min-width:0';
+  const name = document.createElement('div');
+  name.textContent = f.nickname;
+  const sub = document.createElement('div');
+  sub.className = 'muted-sm';
+  sub.textContent = extra || `@${f.username} · ${f.state === 'online' ? 'Disponível' : 'Offline'}`;
+  text.append(name, sub);
+  row.append(img, text);
+  actions.forEach(([label, fn]) => {
+    const btn = document.createElement('button');
+    btn.className = 'chip-btn';
+    btn.textContent = label;
+    btn.onclick = fn;
+    row.appendChild(btn);
+  });
+  return row;
 }
 
 function switchView(view, title = 'Amigos') {
@@ -373,32 +418,52 @@ function setFriendFilter(filter) {
 }
 
 function renderFriends() {
-  const listEl = document.getElementById('friendsList');
-  const countEl = document.getElementById('friendsCount');
-  countEl.textContent = `${friendFilter === 'pending' ? 'Pendente' : friendFilter === 'online' ? 'Disponível' : 'Todos'} — 0`;
-  listEl.innerHTML = `
-    <div class="empty-state">
-      <div class="empty-title">Você ainda não tem nenhum amigo.</div>
-      <div class="empty-sub">Você também não entrou em nenhum servidor ainda. Adicione alguém pelo nickname ou ID.</div>
-      <button class="tab cta" onclick="openAddFriendView()">Adicionar amigo</button>
-    </div>
-  `;
+  const list = document.getElementById('friendsList');
+  const term = document.getElementById('friendSearch').value.trim().toLowerCase();
+  const match = f => `${f.nickname} ${f.username}`.toLowerCase().includes(term);
+  let rows;
+  if (friendFilter === 'pending') {
+    rows = [
+      ...pendingRequests.filter(match).map(f => friendRow(f, `@${f.username} quer ser seu amigo. ${f.note || ''}`, [
+        ['Aceitar', () => respondFriend(f.accountId, true)],
+        ['Recusar', () => respondFriend(f.accountId, false)]
+      ])),
+      ...outgoingRequests.filter(match).map(f => friendRow(f, `@${f.username} · pedido enviado`))
+    ];
+  } else {
+    rows = friends.filter(f => match(f) && (friendFilter === 'all' || f.state === 'online')).map(f => friendRow(f));
+  }
+  const label = { pending: 'Pendente', online: 'Disponível', all: 'Todos' }[friendFilter];
+  document.getElementById('friendsCount').textContent = `${label} — ${rows.length}`;
+  list.replaceChildren(...rows);
+  if (!rows.length) list.innerHTML = '<div class="empty-state"><div class="empty-title">Nada por aqui.</div></div>';
 }
 
-function addFriend() {
-  const q = document.getElementById('friendQuery').value.trim();
-  const note = document.getElementById('friendNote').value.trim();
-  const statusEl = document.getElementById('friendStatus');
-  if (!q) {
-    statusEl.textContent = 'Informe um nickname ou ID numérico.';
+async function addFriend() {
+  const input = document.getElementById('friendQuery');
+  const note = document.getElementById('friendNote');
+  const status = document.getElementById('friendStatus');
+  if (!session || !input.value.trim()) {
+    status.textContent = 'Informe o nome da conta ou o ID.';
     return;
   }
-  const isId = /^\d{10,20}$/.test(q);
-  pendingRequests.push({ target: q, byId: isId, note });
-  statusEl.textContent = `Pedido enviado para ${isId ? `ID ${q}` : `nickname ${q}`}.`;
-  document.getElementById('friendQuery').value = '';
-  document.getElementById('friendNote').value = '';
-  renderBadges();
+  try {
+    await api('/friends/request', { token: session.token, target: input.value, note: note.value });
+    status.textContent = 'Pedido enviado.';
+    input.value = note.value = '';
+    syncNow();
+  } catch (err) {
+    status.textContent = err.message;
+  }
+}
+
+async function respondFriend(accountId, accept) {
+  try {
+    await api('/friends/respond', { token: session.token, accountId, accept });
+    syncNow();
+  } catch (err) {
+    alert(err.message);
+  }
 }
 
 function openSettings(tab = 'account') {
@@ -540,10 +605,12 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://purposes-blessed-fly-banner.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://banner-rrp-cherry-gcc.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
+let syncRev = '';
+const outgoingRequests = [];
 
 function setAuthFeedback(msg, ok = false) {
   const el = document.getElementById('authFeedback');
@@ -572,6 +639,7 @@ async function api(path, body) {
     throw new Error('Servidor de autenticação desligado ou inacessível.');
   }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && body.token && session?.token === body.token) logoutAccount();
   if (!res.ok) throw new Error(data.error || `Erro ${res.status}`);
   return data;
 }
@@ -591,18 +659,67 @@ function showScreen(logged) {
   document.getElementById('authGate').classList.toggle('hidden', logged);
 }
 
+// O servidor é a fonte do perfil: cada conta tem o seu
+function applyAccount(account) {
+  const { profile: saved = {}, ...data } = account;
+  const sameLocal = profile.accountId === data.accountId;
+  profile = {
+    ...defaultProfile,
+    bio: '',
+    ...data,
+    ...saved,
+    recentAvatars: sameLocal ? profile.recentAvatars : [],
+    recentBanners: sameLocal ? profile.recentBanners : []
+  };
+  servers.splice(0, servers.length, ...(saved.servers || []));
+  saveProfile(false);
+  renderServers();
+  renderProfileEverywhere();
+  renderAccountData();
+}
+
+function clearFriends() {
+  syncRev = '';
+  friends.length = pendingRequests.length = outgoingRequests.length = 0;
+  renderBadges();
+  renderDms();
+  renderFriends();
+}
+
 function activateSession(data) {
-  session = data;
-  localStorage.setItem(SESSION_KEY, JSON.stringify(data));
-  const account = data.account;
-  const same = profile.accountId === account.accountId;
-  profile = { ...defaultProfile, ...(same ? profile : {}), ...account, nickname: (same && profile.nickname) || account.nickname };
-  saveProfile();
+  session = { token: data.token, account: { ...data.account, profile: undefined } };
+  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  clearFriends();
+  // Aproveita a personalização que só existia neste PC
+  if (!data.account.profile && profile.accountId === data.account.accountId) saveProfile();
+  else if (data.account.profile || profile.accountId !== data.account.accountId) applyAccount(data.account);
   showScreen(true);
   setAuthFeedback('');
   renderAccountData();
   renderProfileEverywhere();
+  syncNow();
 }
+
+async function syncNow() {
+  if (!session) return;
+  const { token } = session;
+  const changes = localChanges;
+  try {
+    await pushQueue;
+    const res = await api('/sync', { token, rev: syncRev });
+    if (session?.token !== token || changes !== localChanges || !res.data) return;
+    syncRev = res.rev;
+    const { account, incoming, outgoing } = res.data;
+    friends.splice(0, friends.length, ...res.data.friends.map(f => ({ ...f, isFriend: true })));
+    pendingRequests.splice(0, pendingRequests.length, ...incoming);
+    outgoingRequests.splice(0, outgoingRequests.length, ...outgoing);
+    applyAccount(account);
+    renderBadges();
+    renderDms();
+    renderFriends();
+  } catch {}
+}
+setInterval(syncNow, 5000);
 
 function submitLogin(e) {
   e.preventDefault();
@@ -659,6 +776,7 @@ function logoutAccount() {
   session = null;
   localStorage.removeItem(SESSION_KEY); // mantém perfil e servidores salvos
   closeSettings();
+  clearFriends();
   showScreen(false);
   setAuthMode('login');
 }
@@ -682,7 +800,7 @@ async function updateFixedUsername() {
   if (input.disabled || !session) return;
   try {
     const data = await api('/auth/change-username', { token: session.token, username: input.value });
-    activateSession({ ...session, account: data.account });
+    applyAccount(data.account);
   } catch (err) {
     document.getElementById('usernameCooldownMsg').textContent = err.message;
   }
@@ -700,18 +818,8 @@ document.addEventListener('contextmenu', (e) => {
 const SERVERS_STORAGE_KEY = "lycord_servers_v1";
 let draftServerIcon = "";
 
-function loadSavedServers() {
-  try {
-    const list = JSON.parse(localStorage.getItem(SERVERS_STORAGE_KEY) || "[]");
-    if (Array.isArray(list)) {
-      servers.length = 0;
-      list.forEach(s => servers.push(s));
-    }
-  } catch {}
-}
-
 function saveServers() {
-  localStorage.setItem(SERVERS_STORAGE_KEY, JSON.stringify(servers));
+  saveProfile();
 }
 
 function renderServers() {
@@ -848,7 +956,6 @@ function renderActiveNow() {
 
 
 // ===== Inicialização (no final, depois de tudo declarado) =====
-loadSavedServers();
 renderServers();
 renderActiveNow();
 renderProfileEverywhere();
@@ -860,6 +967,10 @@ updateCallUi();
 (function boot() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch {}
-  if (saved?.account) activateSession(saved);
+  if (saved?.token) {
+    session = saved;
+    showScreen(true);
+    syncNow();
+  }
   else showScreen(false);
 })();
