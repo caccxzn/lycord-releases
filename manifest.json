@@ -6,7 +6,7 @@
                                      "url":  "https://raw.githubusercontent.com/caccxzn/lycord-releases/main/ui/index.html"
                                  },
                   "main.js":  {
-                                  "sha256":  "4054943eca60c693dc568bea97e1b1daf4447fc76ea03d6bb07294b567fb1b86",
+                                  "sha256":  "096c6d44e5a3372073238e65bf56e487c661a48d9aeb2e9660504b32f2c4e9e9",
                                   "url":  "https://raw.githubusercontent.com/caccxzn/lycord-releases/main/ui/main.js"
                               },
                   "styles.css":  {
@@ -14,5 +14,5 @@
                                      "url":  "https://raw.githubusercontent.com/caccxzn/lycord-releases/main/ui/styles.css"
                                  }
               },
-    "version":  "2026.12.24.201824"
+    "version":  "2026.12.24.205136"
 }

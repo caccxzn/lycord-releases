@@ -71,7 +71,7 @@ function saveProfile(push = true) {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(profile)); } catch {}
   if (!push || !session) return;
   localChanges++;
-  const body = { token: session.token, profile: { ...profile, servers: [...servers] } };
+  const body = { token: session.token, profile: { ...profile } };
   pushQueue = pushQueue
     .then(() => api('/profile/save', body))
     .catch(err => alert(`Não foi possível salvar o perfil: ${err.message}`));
@@ -605,7 +605,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://operators-johnson-carried-frames.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://newspapers-delete-whats-ended.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
@@ -671,7 +671,6 @@ function applyAccount(account) {
     recentAvatars: sameLocal ? profile.recentAvatars : [],
     recentBanners: sameLocal ? profile.recentBanners : []
   };
-  servers.splice(0, servers.length, ...(saved.servers || []));
   saveProfile(false);
   renderServers();
   renderProfileEverywhere();
@@ -714,6 +713,7 @@ async function syncNow() {
     pendingRequests.splice(0, pendingRequests.length, ...incoming);
     outgoingRequests.splice(0, outgoingRequests.length, ...outgoing);
     applyAccount(account);
+    applyServers(res.data.servers, res.data.invites);
     renderBadges();
     renderDms();
     renderFriends();
@@ -1136,13 +1136,16 @@ function layoutCall() {
   const max = !floating && callMode === 'max';
   Object.assign(callBox.style, {
     display: 'flex', flexDirection: 'column', flexShrink: '0',
-    position: floating || max ? 'fixed' : 'static',
+    position: floating || max ? 'fixed' : 'relative',
     inset: max ? '0' : callBox.style.inset,
     height: floating ? 'auto' : max ? '100vh' : callMode === 'min' ? 'auto' : `${callHeight}px`,
     width: floating ? '280px' : max ? '100vw' : 'auto',
     zIndex: floating || max ? '900' : ''
   });
   if (!max && !floating) callBox.style.inset = '';
+  fullBtn.style.display = floating || !call?.joined ? 'none' : '';
+  fullBtn.title = max ? 'Sair da tela cheia' : 'Tela cheia';
+  fullBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${ICONS[max ? 'min' : 'max']}"/></svg>`;
   callGrip.style.display = floating || callMode !== 'normal' ? 'none' : '';
   Object.assign(callVideos.style, {
     display: callMode === 'min' ? 'none' : 'flex',
@@ -1420,12 +1423,11 @@ function drawCall() {
     const name = friend?.nickname || 'Amigo';
     callHead.textContent = !call.joined ? `${name} está ligando` : call.peerJoinId ? `Em ligação com ${name}` : `Chamando ${name}...`;
     callPeople.replaceChildren(...[[profile.avatar, profile.nickname, call.joined], [friend?.avatar, name, !!call.peerJoinId]].map(([src, title, on]) => {
-      const img = el(src ? 'img' : 'div', src ? '' : title.slice(0, 2).toUpperCase(), `display:grid;place-items:center;width:64px;height:64px;border-radius:50%;object-fit:cover;background:#2b2e37;border:3px solid ${on ? '#23a55a' : '#333845'};opacity:${on ? 1 : .5}`);
+      const img = el(src ? 'img' : 'div', src ? '' : title.slice(0, 2).toUpperCase(), `display:grid;place-items:center;width:64px;height:64px;border-radius:50%;object-fit:cover;background:#2b2e37;border:3px solid #333845;opacity:${on ? 1 : .5}`);
       if (src) img.src = src;
       img.title = title;
       return img;
     }));
-    const size = mode => () => { callMode = callMode === mode ? 'normal' : mode; drawCall(); };
     const button = (label, action, color = '#2b2e37') => {
       const btn = el('button', label, `border:0;border-radius:8px;padding:10px 14px;cursor:pointer;color:#fff;background:${color}`);
       btn.onclick = action;
@@ -1436,7 +1438,6 @@ function drawCall() {
       button(muted ? 'Ativar mic' : 'Mutar', toggleMute),
       button(camOn ? 'Desligar câmera' : 'Câmera', toggleCam),
       ...(sharing ? [] : [button('Transmitir tela', toggleShare)]),
-      ...(inline ? [button(callMode === 'max' ? 'Restaurar' : 'Maximizar', size('max')), button(callMode === 'min' ? 'Mostrar' : 'Minimizar', size('min'))] : []),
       ...open,
       button('Desligar', endCall, '#da373c')
     ] : [
@@ -1448,8 +1449,19 @@ function drawCall() {
   if (!inline && !callBox.onpointermove) snap();
 }
 
-// ===== Servidores: menu do botão direito e canais =====
-let serverId = null;
+// ===== Servidores compartilhados =====
+let serverId = null, channelId = null, channelShown = '', sidebarShown = '';
+const askedInvites = new Set();
+const serverApi = body => api('/server', { token: session.token, ...body });
+
+async function serverAction(body) {
+  try {
+    const data = await serverApi(body);
+    syncRev = '';
+    await syncNow();
+    return data;
+  } catch (err) { alert(err.message); }
+}
 
 function openMenu(event, items) {
   event.preventDefault();
@@ -1459,7 +1471,7 @@ function openMenu(event, items) {
   menu.id = 'popMenu';
   items.forEach(([label, action, color = '#f2f3f5']) => {
     const btn = el('button', label, `background:none;border:0;text-align:left;padding:8px;cursor:pointer;color:${color}`);
-    btn.onclick = action;
+    btn.onclick = e => { e.stopPropagation(); closeMenu(); action(e); };
     menu.appendChild(btn);
   });
   document.body.appendChild(menu);
@@ -1468,35 +1480,61 @@ function openMenu(event, items) {
 }
 
 function createChannel(id, type) {
-  const name = prompt(type === 'category' ? 'Nome da categoria:' : type === 'voice' ? 'Nome do canal de voz:' : 'Nome do canal de texto:');
-  const srv = servers.find(s => s.id === id);
-  if (!srv || !name?.trim()) return;
-  srv.channels = [...(srv.channels || []), { type, name: name.trim().slice(0, 40) }];
-  saveServers();
-  openServer(id);
+  const name = prompt(type === 'category' ? 'Nome da categoria:' : 'Nome do canal:');
+  if (name?.trim()) serverAction({ action: 'channel', id, type, name });
 }
 
-const createItems = id => [
+const createItems = id => servers.find(s => s.id === id)?.owner !== session.account.accountId ? [] : [
   ['Criar canal de texto', () => createChannel(id, 'text')],
   ['Criar canal de voz', () => createChannel(id, 'voice')],
   ['Criar categoria', () => createChannel(id, 'category')]
 ];
 
+function muteMenu(event, id) {
+  const set = minutes => () => {
+    profile.mutes = { ...profile.mutes, [id]: minutes > 0 ? Date.now() + minutes * 60000 : minutes };
+    saveProfile();
+  };
+  openMenu(event, [['Reativar notificações', set(0)], ['Por 15 minutos', set(15)], ['Por 1 hora', set(60)],
+    ['Por 3 horas', set(180)], ['Por 8 horas', set(480)], ['Por 24 horas', set(1440)], ['Até eu reativar', set(-1)]]);
+}
+
+function inviteDialog(id) {
+  const srv = servers.find(s => s.id === id);
+  const back = el('div', '', 'position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:rgba(0,0,0,.7)');
+  const box = el('div', '', 'width:min(380px,92vw);max-height:80vh;overflow:auto;background:#1e2026;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:18px');
+  const search = el('input', '', 'width:100%;margin:10px 0;padding:10px;border-radius:8px;border:1px solid #333845;background:#14161b;color:#fff');
+  search.placeholder = 'Buscar amigos';
+  const list = el('div');
+  const draw = () => {
+    const term = search.value.toLowerCase();
+    const found = friends.filter(f => `${f.nickname} ${f.username}`.toLowerCase().includes(term) && !srv.members.some(m => m.accountId === f.accountId));
+    list.replaceChildren(...found.map(f => friendRow(f, `@${f.username}`, [['Convidar', async e => {
+      const btn = e.target;
+      if (await serverAction({ action: 'invite', id, friend: f.accountId })) { btn.textContent = 'Enviado'; btn.disabled = true; }
+    }]])));
+    if (!found.length) list.textContent = 'Nenhum amigo para convidar.';
+  };
+  search.oninput = draw;
+  const close = el('button', 'Fechar');
+  close.className = 'secondary-btn';
+  close.onclick = () => back.remove();
+  box.append(el('strong', `Convidar amigos para ${srv.name}`), search, list, close);
+  back.appendChild(box);
+  document.body.appendChild(back);
+  draw();
+}
+
 function serverMenu(event, id) {
   const srv = servers.find(s => s.id === id);
-  const mute = until => () => { srv.mutedUntil = until && (until === -1 ? -1 : Date.now() + until * 60000); saveServers(); };
-  const muted = srv.mutedUntil === -1 || srv.mutedUntil > Date.now();
+  const at = { clientX: event.clientX, clientY: event.clientY, preventDefault() {}, stopPropagation() {} };
   openMenu(event, [
-    ...(muted ? [['Reativar notificações', mute(0)]] : [
-      ['Silenciar por 15 minutos', mute(15)], ['Silenciar por 1 hora', mute(60)], ['Silenciar por 3 horas', mute(180)],
-      ['Silenciar por 8 horas', mute(480)], ['Silenciar por 24 horas', mute(1440)], ['Silenciar até eu reativar', mute(-1)]
-    ]),
+    ['Convidar para o servidor', () => inviteDialog(id)],
+    ['Silenciar  ▸', () => muteMenu(at, id)],
     ...createItems(id),
-    ['Sair do servidor', () => {
+    ['Sair do servidor', async () => {
       if (!confirm(`Sair de ${srv.name}?`)) return;
-      servers.splice(servers.indexOf(srv), 1);
-      saveServers();
-      renderServers();
+      await serverAction({ action: 'leave', id });
       switchView('friends');
     }, '#f23f43']
   ]);
@@ -1507,27 +1545,103 @@ function friendsSidebar(show) {
     .forEach(n => n.style.display = show ? '' : 'none');
   if (show) {
     document.getElementById('channelList')?.remove();
+    document.getElementById('memberList')?.remove();
     document.querySelector('.composer').style.display = '';
-    serverId = null;
+    serverId = channelId = null;
+    sidebarShown = '';
   }
 }
 
-function openServer(id) {
-  const srv = servers.find(s => s.id === id);
+function drawServer() {
+  const srv = servers.find(s => s.id === serverId);
   if (!srv) return switchView('friends');
-  switchView('chat', srv.name);
-  serverId = id;
-  friendsSidebar(false);
-  document.getElementById('messages').replaceChildren();
-  document.querySelector('.composer').style.display = 'none';
+  const stamp = JSON.stringify([srv, channelId]);
+  if (stamp === sidebarShown) return;
+  sidebarShown = stamp;
+  document.getElementById('channelList')?.remove();
+  document.getElementById('memberList')?.remove();
   const list = el('div', '', 'flex:1;overflow:auto;padding:10px');
   list.id = 'channelList';
   list.appendChild(el('strong', srv.name, 'display:block;padding:8px'));
-  (srv.channels || []).forEach(c => list.appendChild(el('div',
-    c.type === 'category' ? c.name.toUpperCase() : `${c.type === 'voice' ? '🔊' : '#'} ${c.name}`,
-    c.type === 'category' ? 'padding:12px 8px 4px;font-size:11px;opacity:.6' : 'padding:6px 8px')));
-  list.oncontextmenu = e => openMenu(e, createItems(id));
+  srv.channels.forEach(c => {
+    const category = c.type === 'category';
+    const row = el('div', category ? c.name.toUpperCase() : `${c.type === 'voice' ? '🔊' : '#'} ${c.name}`,
+      category ? 'padding:12px 8px 4px;font-size:11px;opacity:.6'
+        : `padding:6px 8px;border-radius:6px;cursor:pointer;background:${c.id === channelId ? '#35373c' : 'none'}`);
+    if (c.type === 'text') row.onclick = () => openChannel(c.id);
+    if (c.type === 'voice') row.onclick = () => toast('As calls de servidor ainda não estão disponíveis.');
+    list.appendChild(row);
+  });
+  list.oncontextmenu = e => openMenu(e, createItems(serverId));
   document.querySelector('.dock-wrap').before(list);
+  const members = el('div');
+  members.id = 'memberList';
+  members.append(el('h3', `Membros — ${srv.members.length}`), ...srv.members.map(m =>
+    friendRow(m, `${m.accountId === srv.owner ? 'Dono · ' : ''}${m.state === 'online' ? 'Disponível' : 'Offline'}`)));
+  document.querySelector('.activity-pane').appendChild(members);
+}
+
+function openChannel(id) {
+  channelId = id;
+  channelShown = '';
+  const channel = servers.find(s => s.id === serverId)?.channels.find(c => c.id === id);
+  document.getElementById('stageTitle').textContent = `# ${channel.name}`;
+  document.getElementById('messages').replaceChildren();
+  document.getElementById('msgInput').placeholder = `Conversar em #${channel.name}`;
+  document.querySelector('.composer').style.display = '';
+  drawServer();
+  channelRequest();
+}
+
+async function channelRequest(extra = {}) {
+  if (!session || !channelId) return false;
+  const channel = channelId;
+  try {
+    const { messages } = await serverApi({ id: serverId, channel, ...extra });
+    const stamp = JSON.stringify(messages);
+    if (channel !== channelId || stamp === channelShown) return true;
+    channelShown = stamp;
+    const box = document.getElementById('messages');
+    box.replaceChildren(...messages.map(m => {
+      const row = el('div', '', 'display:block');
+      row.className = 'msg';
+      row.append(el('div', `${m.name} · ${new Date(m.ts).toLocaleString('pt-BR')}`, 'font-size:12px;opacity:.65'), el('div', m.text, 'white-space:pre-wrap;overflow-wrap:anywhere'));
+      return row;
+    }));
+    box.scrollTop = box.scrollHeight;
+    return true;
+  } catch (err) {
+    if (extra.action) alert(err.message);
+    return false;
+  }
+}
+setInterval(() => channelRequest(), 2000);
+
+const sendDm = sendMsg;
+sendMsg = async function () {
+  if (!channelId) return sendDm();
+  const input = document.getElementById('msgInput');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  if (!(await channelRequest({ action: 'send', text }))) input.value = text;
+};
+
+function openServer(id) {
+  const srv = servers.find(s => s.id === id);
+  if (!srv) return;
+  switchView('chat', srv.name);
+  friendsSidebar(false);
+  serverId = id;
+  document.querySelector('.activity-pane h3').classList.add('hidden');
+  document.getElementById('activeNowList').classList.add('hidden');
+  const first = srv.channels.find(c => c.type === 'text');
+  if (first) openChannel(first.id);
+  else {
+    document.getElementById('messages').replaceChildren();
+    document.querySelector('.composer').style.display = 'none';
+    drawServer();
+  }
   drawCall();
 }
 
@@ -1536,6 +1650,15 @@ switchView = function (view, title) {
   friendsSidebar(true);
   viewBeforeServers(view, title);
 };
+
+confirmCreateServer = async function () {
+  const name = document.getElementById('serverNameInput').value.trim();
+  if (!name) return;
+  closeCreateServerModal();
+  const data = await serverAction({ action: 'create', name, icon: draftServerIcon });
+  if (data) openServer(data.id);
+};
+joinServerByInvite = () => alert('Peça a um amigo para convidar você. O convite aparece automaticamente.');
 
 const baseRenderServers = renderServers;
 renderServers = function () {
@@ -1546,6 +1669,56 @@ renderServers = function () {
     btn.oncontextmenu = e => serverMenu(e, id);
   });
 };
+
+function applyServers(list, invites) {
+  servers.splice(0, servers.length, ...list);
+  renderServers();
+  if (serverId) drawServer();
+  for (const invite of invites) {
+    if (askedInvites.has(invite.id)) continue;
+    askedInvites.add(invite.id);
+    const accept = confirm(`${invite.from} convidou você para o servidor ${invite.name}. Entrar?`);
+    serverAction({ action: 'answer', id: invite.id, accept }).then(() => askedInvites.delete(invite.id));
+  }
+}
+
+// ===== Botão de tela cheia e indicador de voz =====
+const ICONS = {
+  max: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  min: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5'
+};
+const fullBtn = el('button', '', 'position:absolute;right:6px;bottom:6px;width:32px;height:32px;padding:6px;border:0;border-radius:6px;background:rgba(255,255,255,.08);color:#fff;cursor:pointer;transition:transform .15s,background .15s');
+fullBtn.onmouseenter = () => { fullBtn.style.transform = 'scale(1.15)'; fullBtn.style.background = '#5865f2'; };
+fullBtn.onmouseleave = () => { fullBtn.style.transform = ''; fullBtn.style.background = 'rgba(255,255,255,.08)'; };
+fullBtn.onclick = () => { callMode = callMode === 'max' ? 'normal' : 'max'; drawCall(); };
+callBox.appendChild(fullBtn);
+
+let audioContext = null;
+const meters = new Map();
+function isSpeaking(stream) {
+  const track = stream?.getAudioTracks()[0];
+  if (!track || !track.enabled) return false;
+  if (!meters.has(stream)) {
+    audioContext ||= new AudioContext();
+    const analyser = audioContext.createAnalyser();
+    analyser.fftSize = 512;
+    audioContext.createMediaStreamSource(stream).connect(analyser);
+    meters.set(stream, analyser);
+  }
+  audioContext.resume();
+  const data = new Uint8Array(512);
+  meters.get(stream).getByteTimeDomainData(data);
+  return data.some(v => Math.abs(v - 128) > 6);
+}
+
+setInterval(() => {
+  if (!call?.joined) return meters.clear();
+  const remote = [...callVideos.children].map(v => v.srcObject).find(s => s !== screenStream && !s.getVideoTracks().length);
+  [mic, remote].forEach((stream, i) => {
+    const avatar = callPeople.children[i];
+    if (avatar) avatar.style.borderColor = isSpeaking(stream) ? '#23a55a' : '#333845';
+  });
+}, 150);
 
 // ===== Inicialização (no final, depois de tudo declarado) =====
 renderServers();
