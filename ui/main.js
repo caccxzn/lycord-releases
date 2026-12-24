@@ -1144,3 +1144,65 @@ async function submitQuickLogin() {
   window.logoutAccount = doLogout;
   window.confirmLogoutAccount = doLogout;
 })();
+
+;(() => {
+  const blockAllContextMenu = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    return false;
+  };
+  document.addEventListener("contextmenu", blockAllContextMenu, { capture: true });
+  window.addEventListener("contextmenu", blockAllContextMenu, { capture: true });
+
+  window.submitQuickLogin = async function submitQuickLogin() {
+    const identifier = document.getElementById("loginIdentifier")?.value?.trim() || "";
+    const password = document.getElementById("loginPassword")?.value || "";
+    const statusEl = document.getElementById("loginStatusMsg");
+    if (!identifier || !password) {
+      if (statusEl) statusEl.textContent = "Preencha e-mail/usuário e senha.";
+      return;
+    }
+
+    const candidates = [
+      window.AUTH_API_URL,
+      localStorage.getItem("lycord_auth_url"),
+      "http://127.0.0.1:8787",
+      "http://localhost:8787",
+      "http://127.0.0.1:3000",
+      "http://localhost:3000"
+    ].filter(Boolean);
+
+    const bases = [...new Set(candidates)];
+    let lastError = "Não foi possível conectar ao servidor de autenticação.";
+
+    for (const base of bases) {
+      const cleanBase = String(base).replace(/\/+$/, "");
+      for (const path of ["/auth/login", "/api/auth/login", "/login"]) {
+        try {
+          const res = await fetch(`${cleanBase}${path}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ identifier, password })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok) {
+            localStorage.setItem("lycord_auth_url", cleanBase);
+            localStorage.setItem("lycord_session_v1", JSON.stringify(data));
+            if (statusEl) statusEl.textContent = "";
+            if (typeof hideAuthGateScreen === "function") hideAuthGateScreen();
+            location.reload();
+            return;
+          }
+          if (res.status === 400 || res.status === 401 || res.status === 403) {
+            if (statusEl) statusEl.textContent = data.error || "E-mail/usuário ou senha inválidos.";
+            return;
+          }
+        } catch (err) {
+          lastError = `Sem conexão em ${cleanBase} (verifique se o backend Node está rodando).`;
+        }
+      }
+    }
+
+    if (statusEl) statusEl.textContent = lastError;
+  };
+})();
