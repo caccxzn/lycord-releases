@@ -96,7 +96,7 @@
             <button id="addFriendTabBtn" class="tab cta" onclick="openAddFriendView()">Adicionar amigo</button>
           </div>
         </div>
-        <div class="top-right"></div>
+        <div class="top-right"><button id="callBtn" class="tab" onclick="toggleCall()">Entrar em call</button></div>
       </header>
 
       <div class="stage-body">
@@ -226,7 +226,7 @@
     </section>
   </div>
 
-  <script src="main.js"></script>
+  
 
   <!-- Modal de confirmação: Sair da conta -->
   <div id="logoutConfirmBackdrop" class="modal-backdrop logout-backdrop" onclick="handleLogoutBackdrop(event)">
@@ -307,6 +307,7 @@
           </select>
           <label>Tecla de atalho PTT</label>
           <input id="pttKey" type="text" value="KeyV" oninput="updatePttLabel()" />
+          <div id="activityPtt" class="muted-sm">Aperte para falar: KeyV</div>
         </div>
 
         <div id="tab-system" class="settings-section hidden">
@@ -322,17 +323,194 @@
       </div>
     </section>
   </div>
-  <div id="authGate" class="auth-gate hidden" style="position:fixed;inset:0;z-index:999;display:none;place-items:center;background:#111318;color:#f2f3f5;">
-    <div style="width:min(380px,92vw);background:#1e2026;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:24px;">
-      <h2 style="margin:0 0 8px;">Entrar no Lycord</h2>
-      <p style="margin:0 0 16px;color:#b5bac1;font-size:13px;">Sua sessão foi encerrada. Faça login para continuar.</p>
-      <label style="display:block;font-size:12px;margin-bottom:4px;">E-mail ou nome da conta</label>
-      <input id="loginIdentifier" type="text" placeholder="voce@exemplo.com ou usuario.lyc" style="width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:#14161b;color:#fff;margin-bottom:10px;" />
-      <label style="display:block;font-size:12px;margin-bottom:4px;">Senha</label>
-      <input id="loginPassword" type="password" placeholder="••••••••" style="width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:#14161b;color:#fff;margin-bottom:14px;" />
-      <button type="button" onclick="submitQuickLogin()" style="width:100%;padding:10px;border:none;border-radius:8px;background:#5865f2;color:#fff;font-weight:700;cursor:pointer;">Entrar</button>
-      <div id="loginStatusMsg" style="margin-top:10px;font-size:12px;color:#f23f43;"></div>
+  <div id="selfPopover" class="self-popover hidden" onclick="event.stopPropagation()">
+    <div class="pop-banner-wrap">
+      <div id="popBanner" class="pop-banner"></div>
+      <div class="pop-avatar-wrap">
+        <img id="popAvatar" class="pop-avatar" alt="Avatar" />
+        <span id="popStatusDot" class="status-dot online lg"></span>
+      </div>
+      <div id="popNoteBubble" class="pop-note-bubble hidden"></div>
+    </div>
+
+    <div class="pop-body">
+      <div id="popDisplayName" class="pop-name">caue</div>
+      <div id="popHandle" class="pop-handle">caue</div>
+      <div id="popBioView" class="pop-bio"></div>
+
+      <button class="pop-edit-btn" onclick="openProfileEditor()">✏️ Editar perfil</button>
+
+      <div class="pop-menu-card">
+        <button class="pop-menu-row" onclick="toggleStatusMenu(event)">
+          <span class="pop-menu-left">
+            <span id="popMenuStatusDot" class="status-dot online inline"></span>
+            <span id="popMenuStatusText">Disponível</span>
+          </span>
+          <span>›</span>
+        </button>
+
+        <button class="pop-menu-row" onclick="copyAccountId()">
+          <span class="pop-menu-left">
+            <span>ID</span>
+            <span>Copiar ID do usuário</span>
+          </span>
+        </button>
+      </div>
+      <div id="copyFeedback" class="copy-feedback"></div>
+    </div>
+
+    <!-- Submenu lateral de Status -->
+    <div id="statusSubmenu" class="status-submenu hidden">
+      <button class="status-option" onclick="setPresence('online')">
+        <span class="status-dot online inline"></span>
+        <div>
+          <div class="status-opt-title">Disponível</div>
+        </div>
+      </button>
+      <button class="status-option" onclick="setPresence('idle')">
+        <span class="status-dot idle inline"></span>
+        <div>
+          <div class="status-opt-title">Ausente</div>
+        </div>
+      </button>
+      <button class="status-option" onclick="setPresence('dnd')">
+        <span class="status-dot dnd inline"></span>
+        <div>
+          <div class="status-opt-title">Não pertubar</div>
+          <div class="status-opt-sub">Você não receberá notificação na área de trabalho</div>
+        </div>
+      </button>
+      <button class="status-option" onclick="setPresence('offline')">
+        <span class="status-dot offline inline"></span>
+        <div>
+          <div class="status-opt-title">Invisível</div>
+          <div class="status-opt-sub">Você vai aparecer Off-line</div>
+        </div>
+      </button>
     </div>
   </div>
+
+  <!-- Modal de Editar Perfil (com lápis no hover de banner, avatar e nickname) -->
+  <div id="profileEditorBackdrop" class="modal-backdrop" onclick="handleModalBackdrop(event, 'profileEditorBackdrop')">
+    <section class="profile-editor-modal" role="dialog" aria-modal="true" aria-label="Editar perfil">
+      <div class="modal-top">
+        <h2>Editar perfil</h2>
+        <button class="settings-close" onclick="closeProfileEditor()">✕</button>
+      </div>
+
+      <div class="editor-banner-zone" onmouseenter="showPencil('banner')" onmouseleave="hidePencil('banner')">
+        <div id="editorBanner" class="editor-banner"></div>
+        <button id="bannerPencilBtn" class="hover-pencil banner-pencil" title="Editar banner" onclick="openMediaPicker('banner')">✏️</button>
+
+        <div class="editor-avatar-zone" onmouseenter="showPencil('avatar')" onmouseleave="hidePencil('avatar')">
+          <img id="editorAvatar" class="editor-avatar" alt="Avatar" />
+          <button id="avatarPencilBtn" class="hover-pencil avatar-pencil" title="Editar foto de perfil" onclick="openMediaPicker('avatar')">✏️</button>
+          <span id="editorStatusDot" class="status-dot online lg"></span>
+        </div>
+      </div>
+
+      <div class="editor-fields">
+        <label>Nickname</label>
+        <div class="nickname-edit-box">
+          <input id="editorNickname" type="text" maxlength="32" placeholder="Seu nickname" />
+          <span class="inline-pencil" title="Editar nickname">✏️</span>
+        </div>
+
+        <div class="field-row-head">
+          <label>Frase / Nota no perfil (estilo Notas)</label>
+          <select id="noteDuration" class="mini-select">
+            <option value="24h">24 horas</option>
+            <option value="permanent">Permanente</option>
+          </select>
+        </div>
+        <div class="counter-wrap">
+          <input id="editorNote" type="text" maxlength="140" placeholder="Escreva uma frase para o seu perfil..." oninput="updateCounters()" />
+          <small id="noteCounter" class="char-counter">0 / 140</small>
+        </div>
+        <div id="noteExpiryInfo" class="muted-sm"></div>
+
+        <div class="field-row-head">
+          <label>Bio (aceita links clicáveis)</label>
+          <small id="bioCounter" class="char-counter">0 / 190</small>
+        </div>
+        <textarea id="editorBio" rows="4" maxlength="190" placeholder="Fale sobre você ou cole um link (https://...)" oninput="updateCounters()"></textarea>
+
+        <div class="editor-actions">
+          <button class="secondary-btn" onclick="closeProfileEditor()">Cancelar</button>
+          <button class="tab cta" onclick="saveProfileEditor()">Salvar alterações</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Modal "Selecione uma imagem" (Enviar imagem, Escolher GIF, Recentes) -->
+  <div id="mediaPickerBackdrop" class="modal-backdrop" onclick="handleModalBackdrop(event, 'mediaPickerBackdrop')">
+    <section class="media-picker-modal" role="dialog" aria-modal="true" aria-label="Selecione uma imagem">
+      <div class="modal-top">
+        <h2 id="mediaPickerTitle">Selecione uma imagem</h2>
+        <button class="settings-close" onclick="closeMediaPicker()">✕</button>
+      </div>
+
+      <div class="picker-grid">
+        <button class="picker-card" onclick="triggerLocalUpload()">
+          <div class="picker-icon">🖼+</div>
+          <div>Enviar imagem</div>
+        </button>
+        <button class="picker-card gif-card" onclick="toggleGifLibrary()">
+          <span class="gif-badge">GIF</span>
+          <div>Escolher GIF</div>
+        </button>
+      </div>
+
+      <div id="gifLibraryBox" class="gif-library hidden">
+        <div class="gif-library-head">
+          <span>Biblioteca de GIFs</span>
+          <input id="gifCustomUrl" type="text" placeholder="Ou cole URL de um GIF..." onkeydown="if(event.key==='Enter') applyCustomGif()" />
+          <button class="chip-btn" onclick="applyCustomGif()">Usar URL</button>
+        </div>
+        <div id="gifGrid" class="gif-grid"></div>
+      </div>
+
+      <div class="recent-section">
+        <div id="recentTitle" class="recent-title">Avatares Recentes</div>
+        <div id="recentHint" class="muted-sm">Acesse seus envios mais recentes.</div>
+        <div id="recentGrid" class="recent-grid"></div>
+      </div>
+
+      <input id="pickerFileInput" type="file" accept="image/*" hidden onchange="handlePickerFile(this.files[0])" />
+    </section>
+  </div>
+
+  
+  <div id="authGate" class="auth-gate hidden" style="position:fixed;inset:0;z-index:999;display:grid;place-items:center;overflow:auto;background:#111318;color:#f2f3f5">
+    <div style="width:min(380px,92vw);background:#1e2026;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:24px">
+      <div class="auth-brand"><h1>Lycord</h1></div>
+      <div class="auth-tabs">
+        <button type="button" id="tabLogin" class="tab auth-tab active" onclick="setAuthMode('login')">Entrar</button>
+        <button type="button" id="tabRegister" class="tab auth-tab" onclick="setAuthMode('register')">Criar conta</button>
+      </div>
+      <form id="loginForm" class="auth-form" onsubmit="submitLogin(event)">
+        <label for="loginIdentifier">E-mail ou nome da conta</label><input id="loginIdentifier" type="text" required />
+        <label for="loginPassword">Senha</label><input id="loginPassword" type="password" required />
+        <button class="tab cta auth-submit">Entrar</button>
+      </form>
+      <form id="registerForm" class="auth-form hidden" onsubmit="submitRegister(event)">
+        <label for="regEmail">E-mail</label><input id="regEmail" type="email" required />
+        <label for="regUsername">Nome da conta</label><input id="regUsername" type="text" required maxlength="24" />
+        <label for="regBirthdate">Data de nascimento</label><input id="regBirthdate" type="date" required />
+        <label for="regPassword">Senha (mínimo 8)</label><input id="regPassword" type="password" required minlength="8" />
+        <label for="regPasswordConfirm">Confirmar senha</label><input id="regPasswordConfirm" type="password" required minlength="8" />
+        <button class="tab cta auth-submit">Enviar código</button>
+      </form>
+      <form id="verifyForm" class="auth-form hidden" onsubmit="submitVerifyCode(event)">
+        <p id="verifyHint"></p>
+        <label for="verifyCode">Código de 6 dígitos</label><input id="verifyCode" type="text" required maxlength="6" inputmode="numeric" />
+        <button class="tab cta auth-submit">Confirmar</button>
+        <div class="auth-row"><button type="button" class="link-btn" onclick="resendCode()">Reenviar código</button></div>
+      </form>
+      <div id="authFeedback" class="auth-feedback"></div>
+    </div>
+  </div>
+  <script src="main.js"></script>
 </body>
 </html>

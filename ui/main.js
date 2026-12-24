@@ -1,4 +1,4 @@
-﻿const MAX_BYTES = 1024 * 1024 * 1024; // 1 GB
+const MAX_BYTES = 1024 * 1024 * 1024; // 1 GB
 const STORAGE_KEY = 'lycord_profile_v1';
 
 const STATUS_META = {
@@ -80,10 +80,10 @@ function getActiveNote() {
 
 function escapeHtml(str) {
   return str
-    .replace(/&/g, '&')
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
-    .replace(/"/g, '"');
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 function formatBioWithLinks(bio) {
@@ -119,15 +119,14 @@ function renderProfileEverywhere() {
     noteBubble.classList.add('hidden');
   }
 
-  document.getElementById('settingsDisplayName').textContent = profile.nickname;
+  
   document.getElementById('accountNameValue').textContent = profile.nickname;
   document.getElementById('accountIdValue').textContent = profile.accountId;
 
   const avatarTargets = [
     document.getElementById('avatar'),
     document.getElementById('popAvatar'),
-    document.getElementById('editorAvatar'),
-    document.getElementById('settingsAvatar')
+    document.getElementById('editorAvatar')
   ];
   avatarTargets.forEach(img => {
     if (profile.avatar) img.src = profile.avatar;
@@ -405,29 +404,19 @@ function addFriend() {
 function openSettings(tab = 'account') {
   document.getElementById('selfPopover').classList.add('hidden');
   selectSettingsTab(tab);
-  document.body.classList.add('settings-open');
   document.getElementById('settingsBackdrop').classList.add('open');
 }
 
 function closeSettings() {
   document.getElementById('settingsBackdrop').classList.remove('open');
-  document.body.classList.remove('settings-open');
-}
-
-function handleBackdropClick(e) {
-  if (e.target.id === 'settingsBackdrop') closeSettings();
 }
 
 function selectSettingsTab(tab) {
-  const titles = {
-    account: 'Minha conta',
-    profile: 'Perfis (Foto & Banner GIF)',
-    voice: 'Voz, PTT & 1080p60',
-    system: 'Sistema & Bandeja'
-  };
-  document.querySelectorAll('.settings-tab').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tab));
-  document.querySelectorAll('.settings-section').forEach(sec => sec.classList.toggle('hidden', sec.id !== `tab-${tab}`));
+  const titles = { account: 'Minha conta', 'account-data': 'Dados de conta', voice: 'Voz, PTT e 1080p60', system: 'Sistema e Bandeja' };
+  document.querySelectorAll('.settings-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.settings-section').forEach(s => s.classList.toggle('hidden', s.id !== `tab-${tab}`));
   document.getElementById('settingsTitle').textContent = titles[tab] || 'Configurações';
+  renderAccountData();
 }
 
 function renderMessage({ text, imgUrl, fileInfo }) {
@@ -551,258 +540,163 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-saveProfile();
-renderProfileEverywhere();
-renderBadges();
-renderDms();
-renderFriends();
-updatePttLabel();
-updateCallUi();
-const AUTH_API_URL = ""; // Opcional: ex. "https://seu-backend.workers.dev"
-const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
-const SESSION_KEY = "lycord_session_v1";
-const ACCOUNTS_KEY = "lycord_accounts_dev_v1";
-
+const AUTH_API_URL = 'http://127.0.0.1:8787'; // troque pela URL do servidor publicado
+const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
+let session = null;
 
-function readAccountsDev() {
-  try { return JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || "[]"); } catch { return []; }
-}
-
-function writeAccountsDev(list) {
-  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list));
+function setAuthFeedback(msg, ok = false) {
+  const el = document.getElementById('authFeedback');
+  el.textContent = msg;
+  el.classList.toggle('ok', ok);
 }
 
 function setAuthMode(mode) {
-  document.getElementById("tabLogin").classList.toggle("active", mode === "login");
-  document.getElementById("tabRegister").classList.toggle("active", mode === "register");
-  document.getElementById("loginForm").classList.toggle("hidden", mode !== "login");
-  document.getElementById("registerForm").classList.toggle("hidden", mode !== "register");
-  document.getElementById("verifyForm").classList.add("hidden");
-  setAuthFeedback("", false);
+  for (const [id, name] of [['loginForm', 'login'], ['registerForm', 'register'], ['verifyForm', 'verify']]) {
+    document.getElementById(id).classList.toggle('hidden', name !== mode);
+  }
+  document.getElementById('tabLogin').classList.toggle('active', mode === 'login');
+  document.getElementById('tabRegister').classList.toggle('active', mode !== 'login');
+  setAuthFeedback('');
 }
 
-function setAuthFeedback(msg, ok = false) {
-  const el = document.getElementById("authFeedback");
-  el.textContent = msg;
-  el.classList.toggle("ok", ok);
+async function api(path, body) {
+  let res;
+  try {
+    res = await fetch(AUTH_API_URL + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+  } catch {
+    throw new Error('Servidor de autenticação desligado ou inacessível.');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Erro ${res.status}`);
+  return data;
 }
 
-async function sha256Hex(text) {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+// Desativa o botão enquanto espera o servidor
+async function withBusy(form, task) {
+  const btn = form?.querySelector('.auth-submit');
+  if (btn) btn.disabled = true;
+  setAuthFeedback('Aguarde...', true);
+  try { await task(); }
+  catch (err) { setAuthFeedback(err.message); }
+  finally { if (btn) btn.disabled = false; }
 }
 
-function activateSession(account) {
-  localStorage.setItem(SESSION_KEY, account.accountId);
-  profile = {
-    ...defaultProfile,
-    ...profile,
-    accountId: account.accountId,
-    email: account.email,
-    username: account.username,
-    usernameChangedAt: account.usernameChangedAt || Date.now(),
-    birthdate: account.birthdate,
-    nickname: account.nickname || account.username
-  };
+function showScreen(logged) {
+  document.getElementById('appShell').classList.toggle('hidden', !logged);
+  document.getElementById('authGate').classList.toggle('hidden', logged);
+}
+
+function activateSession(data) {
+  session = data;
+  localStorage.setItem(SESSION_KEY, JSON.stringify(data));
+  const account = data.account;
+  const same = profile.accountId === account.accountId;
+  profile = { ...defaultProfile, ...(same ? profile : {}), ...account, nickname: (same && profile.nickname) || account.nickname };
   saveProfile();
-  document.getElementById("authGate").classList.add("hidden");
-  document.getElementById("appShell").classList.remove("hidden");
+  showScreen(true);
+  setAuthFeedback('');
   renderAccountData();
   renderProfileEverywhere();
 }
 
-function logoutAccount() {
-  localStorage.removeItem(SESSION_KEY);
-  closeSettings();
-  document.getElementById("appShell").classList.add("hidden");
-  document.getElementById("authGate").classList.remove("hidden");
-  setAuthMode("login");
-}
-
-async function submitLogin(e) {
+function submitLogin(e) {
   e.preventDefault();
-  const email = document.getElementById("loginEmail").value.trim().toLowerCase();
-  const passHash = await sha256Hex(document.getElementById("loginPassword").value);
-
-  if (AUTH_API_URL) {
-    const res = await fetch(`${AUTH_API_URL}/auth/login`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password: document.getElementById("loginPassword").value })
+  withBusy(e.target, async () => {
+    const data = await api('/auth/login', {
+      identifier: document.getElementById('loginIdentifier').value,
+      password: document.getElementById('loginPassword').value
     });
-    const data = await res.json();
-    if (!res.ok) return setAuthFeedback(data.error || "Falha ao entrar.");
-    return activateSession(data.account);
-  }
-
-  const acc = readAccountsDev().find(a => a.email === email && a.passHash === passHash);
-  if (!acc) return setAuthFeedback("E-mail ou senha inválidos.");
-  activateSession(acc);
+    e.target.reset();
+    activateSession(data);
+  });
 }
 
-async function submitRegister(e) {
+function submitRegister(e) {
   e.preventDefault();
-  const email = document.getElementById("regEmail").value.trim().toLowerCase();
-  const username = document.getElementById("regUsername").value.trim().toLowerCase();
-  const birthdate = document.getElementById("regBirthdate").value;
-  const pass = document.getElementById("regPassword").value;
-  const passConfirm = document.getElementById("regPasswordConfirm").value;
-
-  if (pass !== passConfirm) return setAuthFeedback("As senhas não coincidem.");
-  if (!/^[a-z0-9._]{3,24}$/.test(username)) return setAuthFeedback("Nome da conta inválido.");
-
-  const accounts = readAccountsDev();
-  if (accounts.some(a => a.email === email)) return setAuthFeedback("Este e-mail já está cadastrado.");
-  if (accounts.some(a => a.username === username)) return setAuthFeedback("Este nome da conta já está em uso.");
-
-  const code = String(Math.floor(100000 + Math.random() * 900000));
-  const passHash = await sha256Hex(pass);
-
-  pendingRegistration = {
-    accountId: generateAccountId(),
-    email,
-    username,
-    nickname: username,
-    birthdate,
-    passHash,
-    usernameChangedAt: Date.now(),
-    code,
-    expiresAt: Date.now() + 10 * 60 * 1000
+  const val = id => document.getElementById(id).value;
+  if (val('regPassword') !== val('regPasswordConfirm')) return setAuthFeedback('As senhas não coincidem.');
+  const body = {
+    email: val('regEmail').trim().toLowerCase(),
+    username: val('regUsername').trim().toLowerCase(),
+    birthdate: val('regBirthdate'),
+    password: val('regPassword')
   };
-
-  if (AUTH_API_URL) {
-    const res = await fetch(`${AUTH_API_URL}/auth/send-code`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, username, birthdate, password: pass })
-    });
-    const data = await res.json();
-    if (!res.ok) return setAuthFeedback(data.error || "Erro ao enviar código.");
-  }
-
-  document.getElementById("registerForm").classList.add("hidden");
-  document.getElementById("verifyForm").classList.remove("hidden");
-  document.getElementById("verifyHint").textContent = `Enviamos um código de 6 dígitos para ${email}.`;
-  setAuthFeedback(AUTH_API_URL ? "Código enviado para o seu e-mail." : `Modo local (sem backend): código de teste ${code}`, true);
+  withBusy(e.target, async () => {
+    await api('/auth/send-code', body);
+    pendingRegistration = body;
+    setAuthMode('verify');
+    document.getElementById('verifyHint').textContent = `Enviamos um código para ${body.email}. Veja também o spam.`;
+  });
 }
 
 function resendCode() {
   if (!pendingRegistration) return;
-  pendingRegistration.code = String(Math.floor(100000 + Math.random() * 900000));
-  pendingRegistration.expiresAt = Date.now() + 10 * 60 * 1000;
-  setAuthFeedback(AUTH_API_URL ? "Novo código enviado." : `Novo código de teste: ${pendingRegistration.code}`, true);
+  withBusy(null, async () => {
+    await api('/auth/send-code', pendingRegistration);
+    setAuthFeedback('Novo código enviado.', true);
+  });
 }
 
-async function submitVerifyCode(e) {
+function submitVerifyCode(e) {
   e.preventDefault();
-  if (!pendingRegistration) return;
-  const typed = document.getElementById("verifyCode").value.trim();
-
-  if (AUTH_API_URL) {
-    const res = await fetch(`${AUTH_API_URL}/auth/verify`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: pendingRegistration.email, code: typed })
+  if (!pendingRegistration) return setAuthMode('register');
+  withBusy(e.target, async () => {
+    const data = await api('/auth/verify', {
+      email: pendingRegistration.email,
+      code: document.getElementById('verifyCode').value.trim()
     });
-    const data = await res.json();
-    if (!res.ok) return setAuthFeedback(data.error || "Código inválido.");
     pendingRegistration = null;
-    return activateSession(data.account);
-  }
+    activateSession(data);
+  });
+}
 
-  if (Date.now() > pendingRegistration.expiresAt) return setAuthFeedback("Código expirado. Reenvie.");
-  if (typed !== pendingRegistration.code) return setAuthFeedback("Código incorreto.");
-
-  const accounts = readAccountsDev();
-  const newAccount = { ...pendingRegistration };
-  delete newAccount.code;
-  delete newAccount.expiresAt;
-  accounts.push(newAccount);
-  writeAccountsDev(accounts);
-  pendingRegistration = null;
-  activateSession(newAccount);
+function logoutAccount() {
+  session = null;
+  localStorage.removeItem(SESSION_KEY); // mantém perfil e servidores salvos
+  closeSettings();
+  showScreen(false);
+  setAuthMode('login');
 }
 
 function renderAccountData() {
-  const username = profile.username || profile.nickname || "caue.lyc";
-  document.getElementById("accountUsernameValue").textContent = username;
-  document.getElementById("accountEmailValue").textContent = profile.email || "-";
-  document.getElementById("accountBirthdateValue").textContent = profile.birthdate || "-";
-  document.getElementById("popHandle").textContent = `@${username}`;
-
-  const input = document.getElementById("accountUsernameInput");
-  const msg = document.getElementById("usernameCooldownMsg");
+  const username = profile.username || profile.nickname;
+  document.getElementById('accountUsernameValue').textContent = username;
+  document.getElementById('accountEmailValue').textContent = profile.email || '-';
+  document.getElementById('accountBirthdateValue').textContent = profile.birthdate || '-';
+  document.getElementById('popHandle').textContent = `@${username}`;
+  const input = document.getElementById('accountUsernameInput');
   input.value = username;
+  const days = Math.ceil((30 * 86400000 - (Date.now() - (profile.usernameChangedAt || 0))) / 86400000);
+  input.disabled = days > 0;
+  document.getElementById('usernameCooldownMsg').textContent =
+    days > 0 ? `Bloqueado por mais ${days} dia(s).` : 'Disponível para alterar.';
+}
 
-  const lastChange = profile.usernameChangedAt || 0;
-  const remaining = THIRTY_DAYS_MS - (Date.now() - lastChange);
-  if (remaining > 0) {
-    const days = Math.ceil(remaining / (24 * 60 * 60 * 1000));
-    input.disabled = true;
-    msg.textContent = `Bloqueado: só poderá alterar novamente em ${days} dia(s).`;
-  } else {
-    input.disabled = false;
-    msg.textContent = "Disponível para alterar agora (após salvar, ficará bloqueado por 30 dias).";
+async function updateFixedUsername() {
+  const input = document.getElementById('accountUsernameInput');
+  if (input.disabled || !session) return;
+  try {
+    const data = await api('/auth/change-username', { token: session.token, username: input.value });
+    activateSession({ ...session, account: data.account });
+  } catch (err) {
+    document.getElementById('usernameCooldownMsg').textContent = err.message;
   }
 }
 
-function updateFixedUsername() {
-  const input = document.getElementById("accountUsernameInput");
-  const msg = document.getElementById("usernameCooldownMsg");
-  if (input.disabled) return;
+function openLogoutConfirm() { document.getElementById('logoutConfirmBackdrop').classList.add('open'); }
+function closeLogoutConfirm() { document.getElementById('logoutConfirmBackdrop').classList.remove('open'); }
+function handleLogoutBackdrop(e) { if (e.target.id === 'logoutConfirmBackdrop') closeLogoutConfirm(); }
+function confirmLogoutAccount() { closeLogoutConfirm(); logoutAccount(); }
 
-  const next = input.value.trim().toLowerCase();
-  if (!/^[a-z0-9._]{3,24}$/.test(next)) {
-    msg.textContent = "Use 3 a 24 caracteres (letras minúsculas, números, . ou _).";
-    return;
-  }
+document.addEventListener('contextmenu', (e) => {
+  if (!['INPUT', 'TEXTAREA'].includes(e.target.tagName)) e.preventDefault();
+});
 
-  const accounts = readAccountsDev();
-  if (accounts.some(a => a.username === next && a.accountId !== profile.accountId)) {
-    msg.textContent = "Esse nome da conta já está em uso.";
-    return;
-  }
-
-  profile.username = next;
-  profile.usernameChangedAt = Date.now();
-  saveProfile();
-
-  const idx = accounts.findIndex(a => a.accountId === profile.accountId);
-  if (idx >= 0) {
-    accounts[idx].username = next;
-    accounts[idx].usernameChangedAt = profile.usernameChangedAt;
-    writeAccountsDev(accounts);
-  }
-  renderAccountData();
-}
-
-// Sobrescreve addFriend para aceitar nome da conta ou ID numérico
-const _origAddFriend = addFriend;
-addFriend = function () {
-  const q = document.getElementById("friendQuery").value.trim().toLowerCase();
-  const note = document.getElementById("friendNote").value.trim();
-  const statusEl = document.getElementById("friendStatus");
-  if (!q) {
-    statusEl.textContent = "Informe o nome da conta ou o ID numérico.";
-    return;
-  }
-  const isId = /^\d{10,20}$/.test(q);
-  pendingRequests.push({ target: q, byId: isId, note });
-  statusEl.textContent = `Pedido enviado para ${isId ? `ID ${q}` : `nome da conta ${q}`}.`;
-  document.getElementById("friendQuery").value = "";
-  document.getElementById("friendNote").value = "";
-  renderBadges();
-};
-
-// Inicialização da sessão
-(function bootAuth() {
-  const sessionId = localStorage.getItem(SESSION_KEY);
-  const acc = readAccountsDev().find(a => a.accountId === sessionId);
-  if (acc) {
-    activateSession(acc);
-  } else {
-    document.getElementById("appShell").classList.add("hidden");
-    document.getElementById("authGate").classList.remove("hidden");
-  }
-})();
 const SERVERS_STORAGE_KEY = "lycord_servers_v1";
 let draftServerIcon = "";
 
@@ -820,7 +714,7 @@ function saveServers() {
   localStorage.setItem(SERVERS_STORAGE_KEY, JSON.stringify(servers));
 }
 
-renderServers = function () {
+function renderServers() {
   const rail = document.getElementById("serverList");
   rail.innerHTML = "";
   servers.forEach(srv => {
@@ -835,7 +729,7 @@ renderServers = function () {
     btn.onclick = () => switchView("chat", `Servidor · ${srv.name}`);
     rail.appendChild(btn);
   });
-};
+}
 
 function openCreateServerModal() {
   draftServerIcon = "";
@@ -951,258 +845,21 @@ function renderActiveNow() {
   `).join("");
 }
 
+
+
+// ===== Inicialização (no final, depois de tudo declarado) =====
 loadSavedServers();
 renderServers();
 renderActiveNow();
-function openLogoutConfirm() {
-  const el = document.getElementById("logoutConfirmBackdrop");
-  if (el) el.classList.add("open");
-}
-
-function closeLogoutConfirm() {
-  const el = document.getElementById("logoutConfirmBackdrop");
-  if (el) el.classList.remove("open");
-}
-
-function handleLogoutBackdrop(e) {
-  if (e.target && e.target.id === "logoutConfirmBackdrop") {
-    closeLogoutConfirm();
-  }
-}
-
-function confirmLogoutAccount() {
-  closeLogoutConfirm();
-  if (typeof logoutAccount === "function") {
-    logoutAccount();
-  } else {
-    localStorage.removeItem("lycord_session_v1");
-    if (typeof closeSettings === "function") closeSettings();
-    document.getElementById("appShell")?.classList.add("hidden");
-    document.getElementById("authGate")?.classList.remove("hidden");
-  }
-}
-
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") {
-    const logoutEl = document.getElementById("logoutConfirmBackdrop");
-    if (logoutEl && logoutEl.classList.contains("open")) {
-      closeLogoutConfirm();
-    }
-  }
-});
-function openSettings(tab = "account") {
-  const el = document.getElementById("settingsBackdrop");
-  if (!el) return;
-  el.classList.add("open");
-  selectSettingsTab(tab);
-}
-function closeSettings() {
-  document.getElementById("settingsBackdrop")?.classList.remove("open");
-}
-function selectSettingsTab(tab) {
-  document.querySelectorAll(".settings-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
-  document.querySelectorAll(".settings-section").forEach(s => s.classList.add("hidden"));
-  document.getElementById(`tab-${tab}`)?.classList.remove("hidden");
-  const titles = {
-    account: "Minha conta",
-    "account-data": "Dados de conta",
-    voice: "Voz, PTT e 1080p60",
-    system: "Sistema e Bandeja"
-  };
-  const titleEl = document.getElementById("settingsTitle");
-  if (titleEl && titles[tab]) titleEl.textContent = titles[tab];
-  if (typeof renderAccountData === "function") renderAccountData();
-}
-if (typeof openProfileEditor !== "function") {
-  window.openProfileEditor = () => openSettings("account");
-}
-if (typeof toggleSelfPopover !== "function") {
-  window.toggleSelfPopover = (e) => { if (e) e.stopPropagation(); openSettings("account"); };
-}
-document.addEventListener("contextmenu", (e) => {
-  const target = e.target;
-  const isEditable = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
-  if (!isEditable) {
-    e.preventDefault();
-  }
-}, { capture: true });
-
-function showAuthGateScreen() {
-  const shell = document.getElementById("appShell");
-  const gate = document.getElementById("authGate");
-  if (shell) {
-    shell.classList.add("hidden");
-    shell.style.display = "none";
-  }
-  if (gate) {
-    gate.classList.remove("hidden");
-    gate.style.display = "grid";
-  }
-}
-
-function hideAuthGateScreen() {
-  const shell = document.getElementById("appShell");
-  const gate = document.getElementById("authGate");
-  if (gate) {
-    gate.classList.add("hidden");
-    gate.style.display = "none";
-  }
-  if (shell) {
-    shell.classList.remove("hidden");
-    shell.style.display = "";
-  }
-}
-
-function logoutAccount() {
-  try {
-    localStorage.removeItem("lycord_session_v1");
-    localStorage.removeItem("lycord_token");
-    sessionStorage.clear();
-  } catch {}
-  if (typeof closeLogoutConfirm === "function") closeLogoutConfirm();
-  if (typeof closeSettings === "function") closeSettings();
-  showAuthGateScreen();
-}
-
-function confirmLogoutAccount() {
-  logoutAccount();
-}
-
-async function submitQuickLogin() {
-  const identifier = document.getElementById("loginIdentifier")?.value?.trim() || "";
-  const password = document.getElementById("loginPassword")?.value || "";
-  const statusEl = document.getElementById("loginStatusMsg");
-  if (!identifier || !password) {
-    if (statusEl) statusEl.textContent = "Preencha e-mail/usuário e senha.";
-    return;
-  }
-  try {
-    const baseUrl = (typeof AUTH_API_URL === "string" && AUTH_API_URL) ? AUTH_API_URL : "http://127.0.0.1:8787";
-    const res = await fetch(`${baseUrl}/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ identifier, password })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      if (statusEl) statusEl.textContent = data.error || "Falha ao entrar.";
-      return;
-    }
-    localStorage.setItem("lycord_session_v1", JSON.stringify(data));
-    if (statusEl) statusEl.textContent = "";
-    hideAuthGateScreen();
-    location.reload();
-  } catch {
-    if (statusEl) statusEl.textContent = "Não foi possível conectar ao servidor de autenticação.";
-  }
-}
-
-;(() => {
-  const blockMenu = (e) => {
-    const t = e.target;
-    const isInput = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
-    if (!isInput) e.preventDefault();
-  };
-  document.addEventListener("contextmenu", blockMenu, { capture: true });
-  window.addEventListener("contextmenu", blockMenu, { capture: true });
-
-  function clearAllLycordSession() {
-    try {
-      const keysToRemove = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && /lycord|auth|session|token/i.test(k)) keysToRemove.push(k);
-      }
-      keysToRemove.forEach((k) => localStorage.removeItem(k));
-      sessionStorage.clear();
-    } catch {}
-  }
-
-  function showLoginScreen() {
-    const shell = document.getElementById("appShell") || document.querySelector(".app-shell, .shell, main");
-    const gate = document.getElementById("authGate");
-    if (shell) {
-      shell.classList.add("hidden");
-      shell.style.display = "none";
-    }
-    if (gate) {
-      gate.classList.remove("hidden");
-      gate.style.display = "grid";
-    }
-  }
-
-  const doLogout = () => {
-    clearAllLycordSession();
-    try { if (typeof closeLogoutConfirm === "function") closeLogoutConfirm(); } catch {}
-    try { if (typeof closeSettings === "function") closeSettings(); } catch {}
-    showLoginScreen();
-    if (!document.getElementById("authGate")) {
-      location.reload();
-    }
-  };
-
-  window.logoutAccount = doLogout;
-  window.confirmLogoutAccount = doLogout;
-})();
-
-;(() => {
-  const blockAllContextMenu = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    return false;
-  };
-  document.addEventListener("contextmenu", blockAllContextMenu, { capture: true });
-  window.addEventListener("contextmenu", blockAllContextMenu, { capture: true });
-
-  window.submitQuickLogin = async function submitQuickLogin() {
-    const identifier = document.getElementById("loginIdentifier")?.value?.trim() || "";
-    const password = document.getElementById("loginPassword")?.value || "";
-    const statusEl = document.getElementById("loginStatusMsg");
-    if (!identifier || !password) {
-      if (statusEl) statusEl.textContent = "Preencha e-mail/usuário e senha.";
-      return;
-    }
-
-    const candidates = [
-      window.AUTH_API_URL,
-      localStorage.getItem("lycord_auth_url"),
-      "http://127.0.0.1:8787",
-      "http://localhost:8787",
-      "http://127.0.0.1:3000",
-      "http://localhost:3000"
-    ].filter(Boolean);
-
-    const bases = [...new Set(candidates)];
-    let lastError = "Não foi possível conectar ao servidor de autenticação.";
-
-    for (const base of bases) {
-      const cleanBase = String(base).replace(/\/+$/, "");
-      for (const path of ["/auth/login", "/api/auth/login", "/login"]) {
-        try {
-          const res = await fetch(`${cleanBase}${path}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ identifier, password })
-          });
-          const data = await res.json().catch(() => ({}));
-          if (res.ok) {
-            localStorage.setItem("lycord_auth_url", cleanBase);
-            localStorage.setItem("lycord_session_v1", JSON.stringify(data));
-            if (statusEl) statusEl.textContent = "";
-            if (typeof hideAuthGateScreen === "function") hideAuthGateScreen();
-            location.reload();
-            return;
-          }
-          if (res.status === 400 || res.status === 401 || res.status === 403) {
-            if (statusEl) statusEl.textContent = data.error || "E-mail/usuário ou senha inválidos.";
-            return;
-          }
-        } catch (err) {
-          lastError = `Sem conexão em ${cleanBase} (verifique se o backend Node está rodando).`;
-        }
-      }
-    }
-
-    if (statusEl) statusEl.textContent = lastError;
-  };
+renderProfileEverywhere();
+renderBadges();
+renderDms();
+renderFriends();
+updatePttLabel();
+updateCallUi();
+(function boot() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch {}
+  if (saved?.account) activateSession(saved);
+  else showScreen(false);
 })();
