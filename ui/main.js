@@ -605,7 +605,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://ping-rand-eligibility-thursday.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://allocation-gourmet-fantasy-rotary.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
@@ -776,6 +776,7 @@ function logoutAccount() {
   session = null;
   localStorage.removeItem(SESSION_KEY); // mantém perfil e servidores salvos
   closeSettings();
+  endCall();
   switchView('friends');
   clearFriends();
   showScreen(false);
@@ -1007,6 +1008,7 @@ function openDm(id) {
     el('div', f.bio, 'white-space:pre-wrap;overflow-wrap:anywhere'));
   document.querySelector('.activity-pane').appendChild(card);
   dmRequest();
+  drawCall();
 }
 
 async function dmRequest(extra = {}) {
@@ -1110,6 +1112,280 @@ renderBadges = function () {
 };
 
 setInterval(() => dmRequest(), 2000);
+
+// ===== Ligações (WebRTC) =====
+const QUALITY = {
+  '480p · 30 fps': [854, 480, 30, 1500000],
+  '720p · 60 fps': [1280, 720, 60, 4000000],
+  '1080p · 60 fps': [1920, 1080, 60, 7000000]
+};
+let call = null, pc = null, pcJoin = null, mic = null, cam = null, screenStream = null;
+let signalQueue = Promise.resolve(), polling = false, callDrawn = '', corner = 'br';
+
+const callBox = el('div', '', 'background:#000;border:1px solid #333845;border-radius:12px;padding:10px;text-align:center;touch-action:none');
+const callHead = el('div');
+const callVideos = el('div', '', 'display:flex;gap:6px;justify-content:center;flex-wrap:wrap');
+const callButtons = el('div', '', 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px');
+callBox.append(callHead, callVideos, callButtons);
+
+const callApi = (action, extra = {}) => api('/call', { token: session.token, action, with: call?.peer, ...extra });
+const sendSignal = signal => {
+  const peer = call.peer;
+  signalQueue = signalQueue.then(() => callApi('signal', { with: peer, signal })).catch(() => {});
+};
+
+function closePeer() {
+  pc?.close();
+  pc = null;
+  pcJoin = null;
+  callVideos.replaceChildren();
+}
+
+function stopMedia() {
+  [mic, cam, screenStream].forEach(s => s?.getTracks().forEach(t => t.stop()));
+  mic = cam = screenStream = null;
+}
+
+function createPeer() {
+  const peer = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  peer.polite = call.joinId > call.peerJoinId;
+  peer.onicecandidate = e => e.candidate && sendSignal({ candidate: e.candidate });
+  peer.onnegotiationneeded = async () => {
+    try {
+      peer.making = true;
+      await peer.setLocalDescription();
+      sendSignal({ description: peer.localDescription });
+    } finally { peer.making = false; }
+  };
+  peer.ontrack = ({ track, streams: [stream] }) => {
+    let video = [...callVideos.children].find(v => v.srcObject === stream);
+    if (!video) {
+      video = document.createElement('video');
+      video.autoplay = video.playsInline = true;
+      video.muted = deafened;
+      video.srcObject = stream;
+      video.ondblclick = () => video.requestFullscreen();
+      callVideos.appendChild(video);
+    }
+    const refresh = () => {
+      const has = stream.getVideoTracks().some(t => t.readyState === 'live');
+      video.style.cssText = has ? 'width:100%;max-height:45vh;background:#111' : 'display:none';
+      if (!stream.getTracks().length) video.remove();
+    };
+    stream.onremovetrack = refresh;
+    refresh();
+  };
+  mic.getTracks().forEach(t => peer.addTrack(t, mic));
+  [cam, screenStream].forEach(s => s?.getTracks().forEach(t => peer.addTrack(t, s)));
+  return peer;
+}
+
+async function handleSignal({ description, candidate }) {
+  try {
+    if (candidate) return await pc.addIceCandidate(candidate);
+    const clash = description.type === 'offer' && (pc.making || pc.signalingState !== 'stable');
+    if (clash && !pc.polite) return;
+    await pc.setRemoteDescription(description);
+    if (description.type === 'offer') {
+      await pc.setLocalDescription();
+      sendSignal({ description: pc.localDescription });
+    }
+  } catch (err) { console.warn('Sinal ignorado:', err.message); }
+}
+
+async function pollCall() {
+  if (!session || polling) return;
+  polling = true;
+  try {
+    const next = (await api('/call', { token: session.token, action: 'poll' })).call;
+    call = next;
+    if (!next?.joined || !mic) {
+      closePeer();
+      if (!next?.joined) stopMedia();
+    } else {
+      if (pc && pcJoin !== next.peerJoinId) closePeer();
+      if (next.peerJoinId && !pc) { pcJoin = next.peerJoinId; pc = createPeer(); }
+      for (const s of next.signals) if (pc) await handleSignal(s);
+    }
+    drawCall();
+  } catch {} finally { polling = false; }
+}
+setInterval(pollCall, 1000);
+
+async function enterCall(action, peer) {
+  try {
+    mic ||= await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: noiseOn } });
+    mic.getTracks().forEach(t => t.enabled = !muted);
+    closePeer();
+    await api('/call', { token: session.token, action, with: peer });
+    openDm(peer);
+    pollCall();
+  } catch (err) {
+    alert(`Não foi possível entrar na ligação: ${err.message}`);
+  }
+}
+
+function endCall() {
+  if (call) callApi(call.joined ? 'leave' : 'ignore').catch(() => {});
+  call = null;
+  closePeer();
+  stopMedia();
+  drawCall();
+}
+
+function toggleCall() {
+  if (call?.joined) return endCall();
+  if (!dmId) return alert('Abra a conversa de um amigo para ligar.');
+  enterCall('start', dmId);
+}
+
+function toggleMute() {
+  muted = !muted;
+  document.getElementById('muteBtn').classList.toggle('active', muted);
+  mic?.getTracks().forEach(t => t.enabled = !muted);
+  drawCall();
+}
+
+function toggleDeafen() {
+  deafened = !deafened;
+  document.getElementById('deafenBtn').classList.toggle('active', deafened);
+  callVideos.querySelectorAll('video').forEach(v => v.muted = deafened);
+}
+
+function addTracks(stream) {
+  return pc ? stream.getTracks().map(t => pc.addTrack(t, stream)) : [];
+}
+
+function removeStream(stream) {
+  stream.getTracks().forEach(t => {
+    const sender = pc?.getSenders().find(s => s.track === t);
+    if (sender) pc.removeTrack(sender);
+    t.stop();
+  });
+}
+
+async function toggleCam() {
+  if (!call?.joined) return;
+  try {
+    if (cam) { removeStream(cam); cam = null; }
+    else { cam = await navigator.mediaDevices.getUserMedia({ video: true }); addTracks(cam); }
+  } catch (err) { alert(`Câmera indisponível: ${err.message}`); }
+  drawCall();
+}
+
+function stopShare() {
+  if (screenStream) removeStream(screenStream);
+  screenStream = null;
+  drawCall();
+}
+
+function toggleShare() {
+  if (!call?.joined) return;
+  if (screenStream) return stopShare();
+  const back = el('div', '', 'position:fixed;inset:0;z-index:1200;display:grid;place-items:center;background:rgba(0,0,0,.7)');
+  const box = el('div', '', 'background:#1e2026;border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:8px;min-width:280px');
+  box.append(el('strong', 'Transmitir tela'), el('div', 'Escolha a qualidade. Depois, escolha o monitor ou a janela.', 'font-size:13px;opacity:.7'));
+  for (const [label, [width, height, frameRate, maxBitrate]] of Object.entries(QUALITY)) {
+    const btn = el('button', label);
+    btn.className = 'tab cta';
+    btn.onclick = async () => {
+      back.remove();
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: { width: { max: width }, height: { max: height }, frameRate: { ideal: frameRate, max: frameRate } }
+        });
+        if (!call?.joined) return stream.getTracks().forEach(t => t.stop());
+        screenStream = stream;
+        stream.getVideoTracks()[0].onended = stopShare;
+        for (const sender of addTracks(stream)) {
+          const params = sender.getParameters();
+          if (!params.encodings?.length) continue;
+          params.encodings[0].maxBitrate = maxBitrate;
+          sender.setParameters(params).catch(() => {});
+        }
+        drawCall();
+      } catch {}
+    };
+    box.appendChild(btn);
+  }
+  const cancel = el('button', 'Cancelar');
+  cancel.className = 'secondary-btn';
+  cancel.onclick = () => back.remove();
+  box.appendChild(cancel);
+  back.appendChild(box);
+  document.body.appendChild(back);
+}
+
+function snap() {
+  const gap = 16;
+  callBox.style.left = `${corner[1] === 'l' ? gap : innerWidth - callBox.offsetWidth - gap}px`;
+  callBox.style.top = `${corner[0] === 't' ? gap : innerHeight - callBox.offsetHeight - gap}px`;
+}
+
+// Arrastar a janelinha: ao soltar, o "ímã" puxa para o canto mais próximo
+callBox.onpointerdown = e => {
+  if (callBox.parentNode !== document.body || e.target.closest('button')) return;
+  const dx = e.clientX - callBox.offsetLeft, dy = e.clientY - callBox.offsetTop;
+  callBox.setPointerCapture(e.pointerId);
+  callBox.style.transition = 'none';
+  callBox.onpointermove = m => {
+    callBox.style.left = `${m.clientX - dx}px`;
+    callBox.style.top = `${m.clientY - dy}px`;
+  };
+  callBox.onpointerup = callBox.onpointercancel = () => {
+    callBox.onpointermove = null;
+    callBox.style.transition = 'left .35s cubic-bezier(.2,.9,.3,1.2), top .35s cubic-bezier(.2,.9,.3,1.2)';
+    corner = (callBox.offsetTop + callBox.offsetHeight / 2 < innerHeight / 2 ? 't' : 'b') +
+      (callBox.offsetLeft + callBox.offsetWidth / 2 < innerWidth / 2 ? 'l' : 'r');
+    snap();
+  };
+};
+window.addEventListener('resize', () => callBox.parentNode === document.body && snap());
+
+function drawCall() {
+  inCall = !!call?.joined;
+  camOn = !!cam;
+  sharing = !!screenStream;
+  updateCallUi();
+  document.getElementById('callBtn').textContent = inCall ? 'Sair da call' : 'Ligar';
+  if (!call) { callBox.remove(); callDrawn = ''; return; }
+
+  const inline = dmId === call.peer;
+  const home = inline ? document.getElementById('chatView') : document.body;
+  if (callBox.parentNode !== home) {
+    home.prepend(callBox);
+    Object.assign(callBox.style, inline
+      ? { position: 'static', width: 'auto', cursor: 'default', zIndex: '' }
+      : { position: 'fixed', width: '280px', cursor: 'grab', zIndex: '900' });
+    callBox.querySelectorAll('video').forEach(v => v.play().catch(() => {}));
+    callDrawn = '';
+  }
+
+  const state = [call.peer, call.joined, !!call.peerJoinId, muted, camOn, sharing].join();
+  if (state !== callDrawn) {
+    callDrawn = state;
+    const friend = friends.find(f => f.accountId === call.peer);
+    const name = friend?.nickname || 'Amigo';
+    callHead.textContent = !call.joined ? `${name} está ligando` : call.peerJoinId ? `Em ligação com ${name}` : `Chamando ${name}...`;
+    const button = (label, action, color = '#2b2e37') => {
+      const btn = el('button', label, `border:0;border-radius:8px;padding:10px 14px;cursor:pointer;color:#fff;background:${color}`);
+      btn.onclick = action;
+      return btn;
+    };
+    const open = inline ? [] : [button('Abrir', () => openDm(call.peer))];
+    callButtons.replaceChildren(...(call.joined ? [
+      button(muted ? 'Ativar mic' : 'Mutar', toggleMute),
+      button(camOn ? 'Desligar câmera' : 'Câmera', toggleCam),
+      button(sharing ? 'Parar transmissão' : 'Transmitir tela', toggleShare),
+      ...open,
+      button('Desligar', endCall, '#da373c')
+    ] : [
+      button('Juntar-se à chamada', () => enterCall('join', call.peer), '#23a55a'),
+      button('Ignorar', endCall, '#da373c')
+    ]));
+  }
+  if (!inline && !callBox.onpointermove) snap();
+}
 
 // ===== Inicialização (no final, depois de tudo declarado) =====
 renderServers();
