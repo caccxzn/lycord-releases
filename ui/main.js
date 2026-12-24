@@ -566,7 +566,7 @@ function updateCallUi() {
   if (inCall) {
     const tags = ['Call privada'];
     if (camOn) tags.push('Câmera');
-    if (sharing) tags.push('1080p @ 60fps');
+    if (sharing) tags.push('Transmitindo');
     document.getElementById('callSub').textContent = tags.join(' · ');
   }
 }
@@ -605,7 +605,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://allocation-gourmet-fantasy-rotary.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://operators-johnson-carried-frames.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
@@ -1126,7 +1126,55 @@ const callBox = el('div', '', 'background:#000;border:1px solid #333845;border-r
 const callHead = el('div');
 const callVideos = el('div', '', 'display:flex;gap:6px;justify-content:center;flex-wrap:wrap');
 const callButtons = el('div', '', 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px');
-callBox.append(callHead, callVideos, callButtons);
+const callPeople = el('div', '', 'display:flex;gap:16px;justify-content:center;margin:8px 0');
+const callGrip = el('div', '━━━', 'cursor:ns-resize;opacity:.4;line-height:10px;user-select:none');
+callBox.append(callHead, callPeople, callVideos, callButtons, callGrip);
+let callHeight = 320, callMode = 'normal', focused = null;
+
+function layoutCall() {
+  const floating = callBox.parentNode === document.body;
+  const max = !floating && callMode === 'max';
+  Object.assign(callBox.style, {
+    display: 'flex', flexDirection: 'column', flexShrink: '0',
+    position: floating || max ? 'fixed' : 'static',
+    inset: max ? '0' : callBox.style.inset,
+    height: floating ? 'auto' : max ? '100vh' : callMode === 'min' ? 'auto' : `${callHeight}px`,
+    width: floating ? '280px' : max ? '100vw' : 'auto',
+    zIndex: floating || max ? '900' : ''
+  });
+  if (!max && !floating) callBox.style.inset = '';
+  callGrip.style.display = floating || callMode !== 'normal' ? 'none' : '';
+  Object.assign(callVideos.style, {
+    display: callMode === 'min' ? 'none' : 'flex',
+    flex: '1', minHeight: '0', overflow: 'auto', alignContent: 'center'
+  });
+  [...callVideos.children].forEach(v => {
+    const has = v.srcObject.getVideoTracks().some(t => t.readyState === 'live');
+    v.style.cssText = !has ? 'display:none'
+      : v === focused ? 'order:-1;width:100%;height:100%;object-fit:contain;background:#000'
+      : `width:${floating ? '100%' : '180px'};height:101px;object-fit:contain;background:#111;border:1px solid #333845;border-radius:8px;cursor:pointer`;
+  });
+}
+
+callGrip.onpointerdown = e => {
+  e.stopPropagation();
+  const startY = e.clientY, start = callBox.offsetHeight;
+  callGrip.setPointerCapture(e.pointerId);
+  callGrip.onpointermove = m => {
+    callHeight = Math.max(200, Math.min(innerHeight - 170, start + m.clientY - startY));
+    layoutCall();
+  };
+  callGrip.onpointerup = callGrip.onpointercancel = () => callGrip.onpointermove = null;
+};
+
+function videoTile(stream) {
+  const video = document.createElement('video');
+  video.autoplay = video.playsInline = true;
+  video.srcObject = stream;
+  video.ondblclick = () => { focused = focused === video ? null : video; layoutCall(); };
+  callVideos.appendChild(video);
+  return video;
+}
 
 const callApi = (action, extra = {}) => api('/call', { token: session.token, action, with: call?.peer, ...extra });
 const sendSignal = signal => {
@@ -1160,17 +1208,12 @@ function createPeer() {
   peer.ontrack = ({ track, streams: [stream] }) => {
     let video = [...callVideos.children].find(v => v.srcObject === stream);
     if (!video) {
-      video = document.createElement('video');
-      video.autoplay = video.playsInline = true;
+      video = videoTile(stream);
       video.muted = deafened;
-      video.srcObject = stream;
-      video.ondblclick = () => video.requestFullscreen();
-      callVideos.appendChild(video);
     }
     const refresh = () => {
-      const has = stream.getVideoTracks().some(t => t.readyState === 'live');
-      video.style.cssText = has ? 'width:100%;max-height:45vh;background:#111' : 'display:none';
       if (!stream.getTracks().length) video.remove();
+      layoutCall();
     };
     stream.onremovetrack = refresh;
     refresh();
@@ -1249,7 +1292,7 @@ function toggleMute() {
 function toggleDeafen() {
   deafened = !deafened;
   document.getElementById('deafenBtn').classList.toggle('active', deafened);
-  callVideos.querySelectorAll('video').forEach(v => v.muted = deafened);
+  callVideos.querySelectorAll('video').forEach(v => v.muted = deafened || v.srcObject === screenStream);
 }
 
 function addTracks(stream) {
@@ -1283,16 +1326,19 @@ function toggleShare() {
   if (!call?.joined) return;
   if (screenStream) return stopShare();
   const back = el('div', '', 'position:fixed;inset:0;z-index:1200;display:grid;place-items:center;background:rgba(0,0,0,.7)');
-  const box = el('div', '', 'background:#1e2026;border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:8px;min-width:280px');
+  const box = el('div', '', 'background:#1e2026;color:#f2f3f5;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:8px;min-width:280px');
   box.append(el('strong', 'Transmitir tela'), el('div', 'Escolha a qualidade. Depois, escolha o monitor ou a janela.', 'font-size:13px;opacity:.7'));
   for (const [label, [width, height, frameRate, maxBitrate]] of Object.entries(QUALITY)) {
     const btn = el('button', label);
-    btn.className = 'tab cta';
+    btn.className = 'server-option';
     btn.onclick = async () => {
       back.remove();
       try {
         const stream = await navigator.mediaDevices.getDisplayMedia({
-          video: { width: { max: width }, height: { max: height }, frameRate: { ideal: frameRate, max: frameRate } }
+          video: { width: { max: width }, height: { max: height }, frameRate: { ideal: frameRate, max: frameRate } },
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true },
+          systemAudio: 'include',
+          windowAudio: 'system'
         });
         if (!call?.joined) return stream.getTracks().forEach(t => t.stop());
         screenStream = stream;
@@ -1303,6 +1349,7 @@ function toggleShare() {
           params.encodings[0].maxBitrate = maxBitrate;
           sender.setParameters(params).catch(() => {});
         }
+        if (!stream.getAudioTracks().length) toast('Transmitindo sem som. Marque a opção de áudio no seletor.');
         drawCall();
       } catch {}
     };
@@ -1348,7 +1395,12 @@ function drawCall() {
   sharing = !!screenStream;
   updateCallUi();
   document.getElementById('callBtn').textContent = inCall ? 'Sair da call' : 'Ligar';
-  if (!call) { callBox.remove(); callDrawn = ''; return; }
+  if (screenStream) {
+    let own = [...callVideos.children].find(v => v.srcObject === screenStream);
+    if (!own) videoTile(screenStream).muted = true;
+  }
+  [...callVideos.children].forEach(v => { if (v.srcObject.getTracks().every(t => t.readyState === 'ended')) v.remove(); });
+  if (!call) { callBox.remove(); callDrawn = ''; callMode = 'normal'; focused = null; return; }
 
   const inline = dmId === call.peer;
   const home = inline ? document.getElementById('chatView') : document.body;
@@ -1361,12 +1413,19 @@ function drawCall() {
     callDrawn = '';
   }
 
-  const state = [call.peer, call.joined, !!call.peerJoinId, muted, camOn, sharing].join();
+  const state = [sharing, call.peer, call.joined, !!call.peerJoinId, muted, camOn, callMode, profile.avatar].join();
   if (state !== callDrawn) {
     callDrawn = state;
     const friend = friends.find(f => f.accountId === call.peer);
     const name = friend?.nickname || 'Amigo';
     callHead.textContent = !call.joined ? `${name} está ligando` : call.peerJoinId ? `Em ligação com ${name}` : `Chamando ${name}...`;
+    callPeople.replaceChildren(...[[profile.avatar, profile.nickname, call.joined], [friend?.avatar, name, !!call.peerJoinId]].map(([src, title, on]) => {
+      const img = el(src ? 'img' : 'div', src ? '' : title.slice(0, 2).toUpperCase(), `display:grid;place-items:center;width:64px;height:64px;border-radius:50%;object-fit:cover;background:#2b2e37;border:3px solid ${on ? '#23a55a' : '#333845'};opacity:${on ? 1 : .5}`);
+      if (src) img.src = src;
+      img.title = title;
+      return img;
+    }));
+    const size = mode => () => { callMode = callMode === mode ? 'normal' : mode; drawCall(); };
     const button = (label, action, color = '#2b2e37') => {
       const btn = el('button', label, `border:0;border-radius:8px;padding:10px 14px;cursor:pointer;color:#fff;background:${color}`);
       btn.onclick = action;
@@ -1376,7 +1435,8 @@ function drawCall() {
     callButtons.replaceChildren(...(call.joined ? [
       button(muted ? 'Ativar mic' : 'Mutar', toggleMute),
       button(camOn ? 'Desligar câmera' : 'Câmera', toggleCam),
-      button(sharing ? 'Parar transmissão' : 'Transmitir tela', toggleShare),
+      ...(sharing ? [] : [button('Transmitir tela', toggleShare)]),
+      ...(inline ? [button(callMode === 'max' ? 'Restaurar' : 'Maximizar', size('max')), button(callMode === 'min' ? 'Mostrar' : 'Minimizar', size('min'))] : []),
       ...open,
       button('Desligar', endCall, '#da373c')
     ] : [
@@ -1384,8 +1444,108 @@ function drawCall() {
       button('Ignorar', endCall, '#da373c')
     ]));
   }
+  layoutCall();
   if (!inline && !callBox.onpointermove) snap();
 }
+
+// ===== Servidores: menu do botão direito e canais =====
+let serverId = null;
+
+function openMenu(event, items) {
+  event.preventDefault();
+  event.stopPropagation();
+  closeMenu();
+  const menu = el('div', '', 'position:fixed;z-index:1100;min-width:220px;padding:6px;border-radius:8px;background:#111318;border:1px solid #333845;display:flex;flex-direction:column');
+  menu.id = 'popMenu';
+  items.forEach(([label, action, color = '#f2f3f5']) => {
+    const btn = el('button', label, `background:none;border:0;text-align:left;padding:8px;cursor:pointer;color:${color}`);
+    btn.onclick = action;
+    menu.appendChild(btn);
+  });
+  document.body.appendChild(menu);
+  menu.style.left = `${Math.min(event.clientX, innerWidth - menu.offsetWidth - 8)}px`;
+  menu.style.top = `${Math.min(event.clientY, innerHeight - menu.offsetHeight - 8)}px`;
+}
+
+function createChannel(id, type) {
+  const name = prompt(type === 'category' ? 'Nome da categoria:' : type === 'voice' ? 'Nome do canal de voz:' : 'Nome do canal de texto:');
+  const srv = servers.find(s => s.id === id);
+  if (!srv || !name?.trim()) return;
+  srv.channels = [...(srv.channels || []), { type, name: name.trim().slice(0, 40) }];
+  saveServers();
+  openServer(id);
+}
+
+const createItems = id => [
+  ['Criar canal de texto', () => createChannel(id, 'text')],
+  ['Criar canal de voz', () => createChannel(id, 'voice')],
+  ['Criar categoria', () => createChannel(id, 'category')]
+];
+
+function serverMenu(event, id) {
+  const srv = servers.find(s => s.id === id);
+  const mute = until => () => { srv.mutedUntil = until && (until === -1 ? -1 : Date.now() + until * 60000); saveServers(); };
+  const muted = srv.mutedUntil === -1 || srv.mutedUntil > Date.now();
+  openMenu(event, [
+    ...(muted ? [['Reativar notificações', mute(0)]] : [
+      ['Silenciar por 15 minutos', mute(15)], ['Silenciar por 1 hora', mute(60)], ['Silenciar por 3 horas', mute(180)],
+      ['Silenciar por 8 horas', mute(480)], ['Silenciar por 24 horas', mute(1440)], ['Silenciar até eu reativar', mute(-1)]
+    ]),
+    ...createItems(id),
+    ['Sair do servidor', () => {
+      if (!confirm(`Sair de ${srv.name}?`)) return;
+      servers.splice(servers.indexOf(srv), 1);
+      saveServers();
+      renderServers();
+      switchView('friends');
+    }, '#f23f43']
+  ]);
+}
+
+function friendsSidebar(show) {
+  document.querySelectorAll('.dm-sidebar .sidebar-top, .quick-nav, .dm-sidebar .section-label, #dmList')
+    .forEach(n => n.style.display = show ? '' : 'none');
+  if (show) {
+    document.getElementById('channelList')?.remove();
+    document.querySelector('.composer').style.display = '';
+    serverId = null;
+  }
+}
+
+function openServer(id) {
+  const srv = servers.find(s => s.id === id);
+  if (!srv) return switchView('friends');
+  switchView('chat', srv.name);
+  serverId = id;
+  friendsSidebar(false);
+  document.getElementById('messages').replaceChildren();
+  document.querySelector('.composer').style.display = 'none';
+  const list = el('div', '', 'flex:1;overflow:auto;padding:10px');
+  list.id = 'channelList';
+  list.appendChild(el('strong', srv.name, 'display:block;padding:8px'));
+  (srv.channels || []).forEach(c => list.appendChild(el('div',
+    c.type === 'category' ? c.name.toUpperCase() : `${c.type === 'voice' ? '🔊' : '#'} ${c.name}`,
+    c.type === 'category' ? 'padding:12px 8px 4px;font-size:11px;opacity:.6' : 'padding:6px 8px')));
+  list.oncontextmenu = e => openMenu(e, createItems(id));
+  document.querySelector('.dock-wrap').before(list);
+  drawCall();
+}
+
+const viewBeforeServers = switchView;
+switchView = function (view, title) {
+  friendsSidebar(true);
+  viewBeforeServers(view, title);
+};
+
+const baseRenderServers = renderServers;
+renderServers = function () {
+  baseRenderServers();
+  [...document.getElementById('serverList').children].forEach((btn, i) => {
+    const { id } = servers[i];
+    btn.onclick = () => openServer(id);
+    btn.oncontextmenu = e => serverMenu(e, id);
+  });
+};
 
 // ===== Inicialização (no final, depois de tudo declarado) =====
 renderServers();
