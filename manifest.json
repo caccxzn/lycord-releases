@@ -1,0 +1,22 @@
+{
+    "app":  "lycord-desktop",
+    "files":  {
+                  "main.js":  {
+                                  "url":  "https://raw.githubusercontent.com/caccxzn/lycord-releases/main/ui/main.js",
+                                  "sha256":  "0f4e3a93904fa280dc1c3c0c896308a3bc1b962bf0cb9ffb867eb733f004e639",
+                                  "size":  36687
+                              },
+                  "index.html":  {
+                                     "url":  "https://raw.githubusercontent.com/caccxzn/lycord-releases/main/ui/index.html",
+                                     "sha256":  "a01fd9ead72e890a7a5c471138ee0915333ccb3b835549f8315e0fb3e43cf3a4",
+                                     "size":  16121
+                                 },
+                  "styles.css":  {
+                                     "url":  "https://raw.githubusercontent.com/caccxzn/lycord-releases/main/ui/styles.css",
+                                     "sha256":  "1614be3335636aff2d0be66cd30fbd359d2328e6f5ade742de1fb7c0a463478d",
+                                     "size":  27315
+                                 }
+              },
+    "version":  "2026.12.24.1208",
+    "updated":  "2026-12-24T12:08:20.7753109-03:00"
+}

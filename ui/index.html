@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lycord</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="appShell" class="app-shell">
+    <nav class="server-rail" aria-label="Servidores e atalhos">
+      <button class="server-pill active" title="Mensagens Diretas" onclick="switchView('friends')">LY</button>
+      <div class="rail-sep"></div>
+      <div id="serverList" class="server-list"></div>
+      <button class="server-pill add-btn" title="Adicionar um servidor" onclick="openCreateServerModal()">+</button>
+    </nav>
+
+    <aside class="dm-sidebar">
+      <div class="sidebar-top">
+        <button class="search-trigger" onclick="focusFriendSearch()">Encontre ou comece uma conversa</button>
+      </div>
+
+      <div class="quick-nav">
+        <button class="nav-item active" data-view="friends" onclick="switchView('friends')">
+          <span>Amigos</span>
+          <span class="badge">0</span>
+        </button>
+        <button class="nav-item" data-view="requests" onclick="switchView('requests')">
+          <span>Solicitações</span>
+          <span class="badge">0</span>
+        </button>
+        <button class="nav-item" onclick="openProfileEditor()"><span>Editar perfil</span></button>
+        <button class="nav-item" onclick="openSettings('account')"><span>Configurações</span></button>
+      </div>
+
+      <div class="section-label">
+        <span>Mensagens diretas</span>
+        <button class="mini-btn" title="Adicionar amigo" onclick="openAddFriendView()">+</button>
+      </div>
+      <div id="dmList" class="dm-list"></div>
+
+      <div class="dock-wrap">
+        <div class="dock-card">
+          <div id="voiceBox" class="voice-box hidden">
+            <div class="voice-row">
+              <div class="voice-left">
+                <div class="voice-wave" aria-hidden="true">)))</div>
+                <div>
+                  <div id="callStatus" class="voice-title">Voz conectada</div>
+                  <div id="callSub" class="voice-sub">Call privada · Lycord</div>
+                </div>
+              </div>
+              <div class="voice-mini-btns">
+                <button id="noiseBtn" class="icon-btn" title="Supressão de ruído" onclick="toggleNoise()">〰</button>
+                <button class="icon-btn danger" title="Desconectar da call" onclick="endCall()">📞</button>
+              </div>
+            </div>
+            <div class="voice-grid">
+              <button id="camBtn" class="grid-btn" title="Câmera" onclick="toggleCam()">🎥</button>
+              <button id="shareBtn" class="grid-btn" title="Transmitir tela 1080p60" onclick="toggleShare()">🖥</button>
+              <button class="grid-btn" title="Adicionar amigo" onclick="openAddFriendView()">＋</button>
+              <button class="grid-btn" title="Áudio e PTT" onclick="openSettings('voice')">🎚</button>
+            </div>
+          </div>
+
+          <div class="user-dock" onclick="toggleSelfPopover(event)">
+            <div id="banner" class="user-banner-bg"></div>
+            <div class="user-dock-row">
+              <div class="avatar-wrap">
+                <img id="avatar" class="avatar" alt="Avatar" />
+                <span id="dockStatusDot" class="status-dot online"></span>
+              </div>
+              <div class="user-meta">
+                <div id="displayName" class="user-name">caue</div>
+                <div id="userSub" class="user-sub"><span id="dockStatusLabel">Disponível</span> · <span id="pttBadge">PTT: solto</span></div>
+              </div>
+              <div class="dock-controls" onclick="event.stopPropagation()">
+                <button id="muteBtn" class="icon-btn" title="Mutar microfone" onclick="toggleMute()">🎙</button>
+                <button id="deafenBtn" class="icon-btn" title="Mutar call" onclick="toggleDeafen()">🎧</button>
+                <button class="icon-btn" title="Configurações" onclick="openSettings('account')">⚙</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-stage">
+      <header class="top-bar">
+        <div class="top-left">
+          <span id="stageTitle" class="stage-title">Amigos</span>
+          <div id="friendTabs" class="tabs">
+            <button class="tab active" data-filter="online" onclick="setFriendFilter('online')">Disponível</button>
+            <button class="tab" data-filter="all" onclick="setFriendFilter('all')">Todos</button>
+            <button class="tab" data-filter="pending" onclick="setFriendFilter('pending')">Pendente</button>
+            <button id="addFriendTabBtn" class="tab cta" onclick="openAddFriendView()">Adicionar amigo</button>
+          </div>
+        </div>
+        <div class="top-right"></div>
+      </header>
+
+      <div class="stage-body">
+        <section id="friendsView" class="center-pane">
+          <div class="search-wrap">
+            <input id="friendSearch" type="text" placeholder="Buscar" oninput="renderFriends()" />
+          </div>
+          <div id="friendsCount" class="list-caption">Disponível — 0</div>
+          <div id="friendsList" class="friends-list"></div>
+        </section>
+
+        <section id="addFriendView" class="center-pane hidden">
+          <div class="add-friend-panel">
+            <div class="add-friend-head">
+              <div>
+                <h2>Adicionar amigo</h2>
+                <p class="muted-sm">Envie solicitações usando o <strong>nome da conta</strong> ou o <strong>ID numérico</strong> da conta.</p>
+              </div>
+              <div class="add-friend-mascot" aria-hidden="true">LY</div>
+            </div>
+
+            <div class="add-friend-box">
+              <input
+                id="friendQuery"
+                type="text"
+                placeholder="Nome da conta ou ID (ex: caue.lyc ou 1057559206368120893)"
+                onkeydown="if(event.key==='Enter') addFriend()"
+              />
+              <button class="tab cta send-req-btn" onclick="addFriend()">Enviar pedido de amizade</button>
+            </div>
+
+            <input id="friendNote" type="text" class="add-friend-note" placeholder="Personalize sua solicitação (opcional)" maxlength="120" />
+            <div id="friendStatus" class="drawer-status"></div>
+
+            <div class="add-friend-sep"></div>
+            <div class="other-places">
+              <h3>Outros lugares para fazer amigos</h3>
+              <p class="muted-sm">Você ainda não entrou em nenhum servidor.</p>
+              <button class="secondary-btn" onclick="copyAccountId()">Copiar meu ID de conta</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="chatView" class="center-pane hidden">
+          <div id="messages" class="messages"></div>
+          <div class="composer">
+            <input type="file" id="fileInput" hidden onchange="handleFile(this.files[0])" />
+            <button class="icon-btn" title="Enviar anexo até 1 GB" onclick="fileInput.click()">+</button>
+            <input id="msgInput" type="text" placeholder="Conversar em DM — ou Ctrl+V para colar print (máx. 1 GB)" onkeydown="if(event.key==='Enter') sendMsg()" />
+            <button class="tab cta" onclick="sendMsg()">Enviar</button>
+          </div>
+        </section>
+
+        <aside class="activity-pane">
+          <h3>Ativo agora</h3>
+          <div id="activeNowList" class="active-now-list"></div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <!-- Modal: Criar seu servidor -->
+  <div id="createServerBackdrop" class="modal-backdrop" onclick="handleServerBackdrop(event)">
+    <section id="serverStepTemplate" class="server-modal" role="dialog" aria-modal="true" aria-label="Criar seu servidor">
+      <div class="server-modal-head">
+        <h2>Criar seu servidor</h2>
+        <button class="settings-close" onclick="closeCreateServerModal()">✕</button>
+      </div>
+      <p class="server-modal-sub">Seu servidor é onde você e seus amigos se reúnem. Crie o seu e comece a interagir.</p>
+
+      <div class="server-modal-body">
+        <button class="server-option" onclick="chooseServerTemplate('Meu servidor')">
+          <span class="server-opt-left"><span>✏️</span><span>Criar o meu</span></span>
+          <span>›</span>
+        </button>
+
+        <div class="server-template-label">Começar de um molde</div>
+        <button class="server-option" onclick="chooseServerTemplate('Jogos')">
+          <span class="server-opt-left"><span>🎮</span><span>Jogos</span></span>
+          <span>›</span>
+        </button>
+        <button class="server-option" onclick="chooseServerTemplate('Amigos')">
+          <span class="server-opt-left"><span>🩷</span><span>Amigos</span></span>
+          <span>›</span>
+        </button>
+        <button class="server-option" onclick="chooseServerTemplate('Grupo de estudos')">
+          <span class="server-opt-left"><span>🍎</span><span>Grupo de estudos</span></span>
+          <span>›</span>
+        </button>
+        <button class="server-option" onclick="chooseServerTemplate('Clube escolar')">
+          <span class="server-opt-left"><span>📘</span><span>Clube escolar</span></span>
+          <span>›</span>
+        </button>
+
+        <div class="server-invite-box">
+          <div class="server-invite-title">Já tem um convite?</div>
+          <button class="secondary-btn full-btn" onclick="joinServerByInvite()">Entrar em um servidor</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="serverStepCustomize" class="server-modal hidden" role="dialog" aria-modal="true" aria-label="Personalize o seu servidor">
+      <div class="server-modal-head">
+        <h2>Personalize o seu servidor</h2>
+        <button class="settings-close" onclick="closeCreateServerModal()">✕</button>
+      </div>
+      <p class="server-modal-sub">Deixe seu novo servidor com a sua cara dando um nome e um ícone a ele. Se quiser, é possível mudar depois.</p>
+
+      <div class="server-customize-body">
+        <button class="server-icon-upload" onclick="document.getElementById('serverIconInput').click()">
+          <img id="serverIconPreview" class="server-icon-img hidden" alt="Ícone do servidor" />
+          <span id="serverIconPlaceholder">📷<br/>Enviar</span>
+          <span class="server-icon-plus">+</span>
+        </button>
+        <input id="serverIconInput" type="file" accept="image/*" hidden onchange="handleServerIconFile(this.files[0])" />
+
+        <label for="serverNameInput">Nome do servidor *</label>
+        <input id="serverNameInput" type="text" maxlength="80" placeholder="Servidor de caue" />
+
+        <p class="muted-sm" style="margin-top:10px">Ao criar um servidor, você concorda com as diretrizes do Lycord.</p>
+
+        <div class="server-modal-footer">
+          <button class="link-btn" onclick="backToServerTemplates()">Voltar</button>
+          <button class="tab cta server-create-btn" onclick="confirmCreateServer()">Criar</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="main.js"></script>
+
+  <!-- Modal de confirmação: Sair da conta -->
+  <div id="logoutConfirmBackdrop" class="modal-backdrop logout-backdrop" onclick="handleLogoutBackdrop(event)">
+    <section class="logout-modal" role="dialog" aria-modal="true" aria-labelledby="logoutTitle">
+      <div class="logout-modal-head">
+        <h3 id="logoutTitle">Sair</h3>
+        <button class="settings-close" title="Fechar" onclick="closeLogoutConfirm()">✕</button>
+      </div>
+      <p class="logout-modal-sub">Deseja mesmo sair?</p>
+      <div class="logout-modal-actions">
+        <button type="button" class="logout-cancel-btn" onclick="closeLogoutConfirm()">Cancelar</button>
+        <button type="button" class="logout-confirm-btn" onclick="confirmLogoutAccount()">Sair</button>
+      </div>
+    </section>
+  </div>
+  <!-- Subpainel de Configuracoes -->
+  <div id="settingsBackdrop" class="settings-backdrop" onclick="if(event.target.id==='settingsBackdrop') closeSettings()">
+    <section class="settings-modal" role="dialog" aria-modal="true" aria-label="Configuracoes do Lycord">
+      <aside class="settings-nav">
+        <div class="settings-group-title">Configuracoes do usuario</div>
+        <button class="settings-tab active" data-tab="account" onclick="selectSettingsTab('account')">Minha conta</button>
+        <button class="settings-tab" data-tab="account-data" onclick="selectSettingsTab('account-data')">Dados de conta</button>
+        <button class="settings-tab" data-tab="voice" onclick="selectSettingsTab('voice')">Voz, PTT e 1080p60</button>
+        <button class="settings-tab" data-tab="system" onclick="selectSettingsTab('system')">Sistema e Bandeja</button>
+        <div class="settings-nav-spacer"></div>
+        <button class="settings-logout-btn" onclick="openLogoutConfirm()">
+          <span aria-hidden="true">⎋</span>
+          <span>Sair</span>
+        </button>
+      </aside>
+
+      <div class="settings-content">
+        <div class="settings-header">
+          <h2 id="settingsTitle">Minha conta</h2>
+          <button class="settings-close" title="Fechar (ESC)" onclick="closeSettings()">✕</button>
+        </div>
+
+        <div id="tab-account" class="settings-section">
+          <div class="info-card">
+            <div class="info-row">
+              <div><div class="info-label">Nametag</div><div id="accountNameValue" class="info-value">caue</div></div>
+            </div>
+            <div class="info-row">
+              <div><div class="info-label">Nome da conta (trava de 30 dias)</div><div id="accountUsernameValue" class="info-value">caue.lyc</div></div>
+              <button class="chip-btn" onclick="selectSettingsTab('account-data')">Gerenciar</button>
+            </div>
+            <div class="info-row">
+              <div><div class="info-label">ID da conta</div><div id="accountIdValue" class="info-value">1057559206368120893</div></div>
+              <button class="chip-btn" onclick="copyAccountId()">Copiar ID</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="tab-account-data" class="settings-section hidden">
+          <div class="info-card">
+            <div class="info-row">
+              <div><div class="info-label">E-mail cadastrado</div><div id="accountEmailValue" class="info-value">-</div></div>
+            </div>
+            <div class="info-row">
+              <div><div class="info-label">Data de nascimento (privada)</div><div id="accountBirthdateValue" class="info-value">-</div></div>
+            </div>
+            <div class="info-row">
+              <div style="flex:1;margin-right:12px">
+                <div class="info-label">Nome da conta (1x a cada 30 dias)</div>
+                <input id="accountUsernameInput" type="text" maxlength="24" pattern="[a-z0-9._]{3,24}" style="margin-top:6px" />
+                <div id="usernameCooldownMsg" class="muted-sm" style="margin-top:4px"></div>
+              </div>
+              <button class="chip-btn" onclick="updateFixedUsername()">Salvar nome</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="tab-voice" class="settings-section hidden">
+          <label>Modo de entrada de voz</label>
+          <select id="voiceMode" onchange="updatePttLabel()">
+            <option value="ptt">Aperte para falar (PTT)</option>
+            <option value="vad">Deteccao automatica</option>
+          </select>
+          <label>Tecla de atalho PTT</label>
+          <input id="pttKey" type="text" value="KeyV" oninput="updatePttLabel()" />
+        </div>
+
+        <div id="tab-system" class="settings-section hidden">
+          <div class="info-card">
+            <div class="info-row">
+              <div>
+                <div class="info-label">Fechar na bandeja do Windows</div>
+                <div class="info-value">Ativo — ao clicar no X, o Lycord continua em segundo plano</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>
