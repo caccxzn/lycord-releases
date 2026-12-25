@@ -605,7 +605,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://housing-designation-newsletters-brought.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://humanities-tell-jason-dimensional.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
@@ -1261,7 +1261,7 @@ async function pollCall() {
     call = next;
     if (!next?.joined || !mic) {
       closePeer();
-      if (!next?.joined) stopMedia();
+      if (!next?.joined && !voice) stopMedia();
     } else {
       if (pc && pcJoin !== next.peerJoinId) closePeer();
       if (next.peerJoinId && !pc) { pcJoin = next.peerJoinId; pc = createPeer(); }
@@ -1313,19 +1313,22 @@ function toggleDeafen() {
 }
 
 function addTracks(stream) {
-  return pc ? stream.getTracks().map(t => pc.addTrack(t, stream)) : [];
+  return [pc, ...[...peers.values()].map(p => p.pc)].filter(Boolean)
+    .flatMap(c => stream.getTracks().map(t => c.addTrack(t, stream)));
 }
 
 function removeStream(stream) {
   stream.getTracks().forEach(t => {
-    const sender = pc?.getSenders().find(s => s.track === t);
-    if (sender) pc.removeTrack(sender);
+    [pc, ...[...peers.values()].map(p => p.pc)].filter(Boolean).forEach(c => {
+      const sender = c.getSenders().find(s => s.track === t);
+      if (sender) c.removeTrack(sender);
+    });
     t.stop();
   });
 }
 
 async function toggleCam() {
-  if (!call?.joined) return;
+  if (!call?.joined && !voice) return;
   try {
     if (cam) { removeStream(cam); cam = null; }
     else { cam = await navigator.mediaDevices.getUserMedia({ video: true }); addTracks(cam); }
@@ -1340,7 +1343,7 @@ function stopShare() {
 }
 
 function toggleShare() {
-  if (!call?.joined) return;
+  if (!call?.joined && !voice) return;
   if (screenStream) return stopShare();
   const back = el('div', '', 'position:fixed;inset:0;z-index:1200;display:grid;place-items:center;background:rgba(0,0,0,.7)');
   const box = el('div', '', 'background:#1e2026;color:#f2f3f5;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:8px;min-width:280px');
@@ -1357,7 +1360,7 @@ function toggleShare() {
           systemAudio: 'include',
           windowAudio: 'system'
         });
-        if (!call?.joined) return stream.getTracks().forEach(t => t.stop());
+        if (!call?.joined && !voice) return stream.getTracks().forEach(t => t.stop());
         screenStream = stream;
         stream.getVideoTracks()[0].onended = stopShare;
         for (const sender of addTracks(stream)) {
@@ -1583,9 +1586,18 @@ function drawServer() {
       category ? 'padding:12px 8px 4px;font-size:11px;opacity:.6'
         : `padding:6px 8px;border-radius:6px;cursor:pointer;background:${c.id === channelId ? '#35373c' : 'none'}`);
     if (c.type === 'text') row.onclick = () => openChannel(c.id);
-    if (c.type === 'voice') row.onclick = () => toast('As calls de servidor ainda não estão disponíveis.');
+    if (c.type === 'voice') row.onclick = () => joinVoice(c);
     row.oncontextmenu = e => channelMenu(e, c);
     list.appendChild(row);
+    (c.voice || []).forEach(m => {
+      const person = el('div', '', 'display:flex;align-items:center;gap:8px;padding:3px 8px 3px 28px;font-size:13px');
+      const face = el(m.avatar ? 'img' : 'div', '', 'width:22px;height:22px;border-radius:50%;object-fit:cover;background:#35373c;flex-shrink:0');
+      if (m.avatar) face.src = m.avatar;
+      person.append(face, el('span', m.nickname, 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'));
+      if (m.muted) person.appendChild(el('span', '🔇'));
+      if (m.sharing) person.appendChild(liveBadge(''));
+      list.appendChild(person);
+    });
   });
   list.oncontextmenu = e => openMenu(e, createItems(serverId));
   document.querySelector('.dock-wrap').before(list);
@@ -1662,6 +1674,7 @@ function openServer(id) {
     drawServer();
   }
   drawCall();
+  drawVoice();
 }
 
 const viewBeforeServers = switchView;
@@ -1731,7 +1744,7 @@ function isSpeaking(stream) {
 }
 
 setInterval(() => {
-  if (!call?.joined) return meters.clear();
+  if (!call?.joined) return voice || meters.clear();
   const remote = [...callVideos.children].map(v => v.srcObject).find(s => s !== screenStream && !s.getVideoTracks().length);
   [mic, remote].forEach((stream, i) => {
     const avatar = callPeople.children[i];
@@ -1855,6 +1868,213 @@ friendRow = function (f, extra, actions = []) {
     }
   }
   return row;
+};
+
+// ===== Calls de servidor (várias pessoas) =====
+let voice = null, voiceOpen = false, voiceDrawn = '', voiceBusy = false, voiceQueue = Promise.resolve();
+const peers = new Map();
+const tiles = new Map(); // id do stream -> <video>
+const voiceGrid = el('div', '', 'display:none;background:#000;overflow:auto;padding:10px;gap:8px;flex-wrap:wrap;align-content:center;justify-content:center');
+document.getElementById('chatView').prepend(voiceGrid);
+
+const voiceApi = (action, extra = {}, v = voice) => api('/voice', { token: session.token, id: v.serverId, channel: v.channelId, action, ...extra });
+const myId = () => session.account.accountId;
+
+function dropPeer(id) {
+  const p = peers.get(id);
+  p.pc.close();
+  p.streams.forEach(({ audio }, stream) => { audio.remove(); tiles.delete(stream.id); });
+  peers.delete(id);
+}
+
+function leaveVoice() {
+  if (!voice) return;
+  const old = voice;
+  voice = null;
+  if (session) voiceApi('leave', {}, old).catch(() => {});
+  [...peers.keys()].forEach(dropPeer);
+  tiles.clear();
+  stopMedia();
+  drawCall();
+  drawVoice();
+}
+
+async function joinVoice(channel) {
+  if (voice?.channelId === channel.id) { voiceOpen = true; return drawVoice(); }
+  try {
+    if (call) endCall();
+    leaveVoice();
+    mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: noiseOn } });
+    mic.getTracks().forEach(t => t.enabled = !muted);
+    const next = { serverId, channelId: channel.id, name: channel.name, members: [] };
+    await voiceApi('join', {}, next);
+    voice = next;
+    voiceOpen = true;
+    drawCall();
+    pollVoice();
+  } catch (err) { alert(`Não foi possível entrar na call: ${err.message}`); }
+}
+
+function createVoicePeer(member, mine) {
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  const p = { pc, joinId: member.joinId, polite: mine > member.joinId, streams: new Map() };
+  const v = voice;
+  p.send = signal => {
+    voiceQueue = voiceQueue.then(() => voiceApi('signal', { to: member.accountId, signal }, v)).catch(() => {});
+  };
+  pc.onicecandidate = e => e.candidate && p.send({ candidate: e.candidate });
+  pc.onnegotiationneeded = async () => {
+    try {
+      p.making = true;
+      await pc.setLocalDescription();
+      p.send({ description: pc.localDescription });
+    } finally { p.making = false; }
+  };
+  pc.ontrack = ({ streams: [stream] }) => {
+    if (p.streams.has(stream)) return;
+    const audio = document.createElement('audio');
+    audio.autoplay = true;
+    audio.muted = deafened;
+    audio.srcObject = stream;
+    document.body.appendChild(audio);
+    p.streams.set(stream, { audio });
+    stream.onremovetrack = () => { voiceDrawn = ''; drawVoice(); };
+    voiceDrawn = '';
+    drawVoice();
+  };
+  [mic, cam, screenStream].forEach(s => s?.getTracks().forEach(t => pc.addTrack(t, s)));
+  peers.set(member.accountId, p);
+  return p;
+}
+
+async function voiceSignal(p, { description, candidate }) {
+  try {
+    if (candidate) return await p.pc.addIceCandidate(candidate);
+    const clash = description.type === 'offer' && (p.making || p.pc.signalingState !== 'stable');
+    if (clash && !p.polite) return;
+    await p.pc.setRemoteDescription(description);
+    if (description.type === 'offer') {
+      await p.pc.setLocalDescription();
+      p.send({ description: p.pc.localDescription });
+    }
+  } catch (err) { console.warn('Sinal ignorado:', err.message); }
+}
+
+async function pollVoice() {
+  if (!voice || !session || voiceBusy) return;
+  voiceBusy = true;
+  const v = voice;
+  try {
+    const { members, signals } = await voiceApi('poll', { muted, sharing: !!screenStream }, v);
+    if (voice !== v) return;
+    const mine = members.find(m => m.accountId === myId());
+    if (!mine) return leaveVoice();
+    v.members = members;
+    for (const [id, p] of peers) if (!members.some(m => m.accountId === id && m.joinId === p.joinId)) dropPeer(id);
+    for (const m of members) if (m.accountId !== myId() && !peers.has(m.accountId)) createVoicePeer(m, mine.joinId);
+    for (const s of signals) if (peers.has(s.from)) await voiceSignal(peers.get(s.from), s.signal);
+    const channel = servers.find(x => x.id === v.serverId)?.channels.find(c => c.id === v.channelId);
+    if (channel) channel.voice = members;
+    if (serverId) drawServer();
+    drawVoice();
+  } catch (err) {
+    if (/indisponível/.test(err.message)) leaveVoice();
+  } finally { voiceBusy = false; }
+}
+setInterval(pollVoice, 1000);
+
+function voiceTile(stream) {
+  if (!tiles.has(stream.id)) {
+    const video = document.createElement('video');
+    video.autoplay = video.playsInline = video.muted = true;
+    video.srcObject = stream;
+    video.ondblclick = () => video.requestFullscreen();
+    tiles.set(stream.id, video);
+  }
+  return tiles.get(stream.id);
+}
+
+// Cheia quando o canal de voz está aberto; faixa no topo quando há um chat aberto
+function drawVoice() {
+  const here = !!voice && serverId === voice.serverId;
+  const full = here && voiceOpen;
+  voiceGrid.style.display = here ? 'flex' : 'none';
+  if (serverId) {
+    document.getElementById('messages').style.display = full ? 'none' : '';
+    document.querySelector('.composer').style.display = full || !channelId ? 'none' : '';
+    document.querySelector('.activity-pane').style.display = full ? 'none' : '';
+    document.querySelector('.stage-body').style.gridTemplateColumns = full ? '1fr' : '';
+    if (full) document.getElementById('stageTitle').textContent = `🔊 ${voice.name}`;
+  }
+  if (!here) return;
+  Object.assign(voiceGrid.style, full ? { flex: '1', height: 'auto' } : { flex: '0 0 220px', height: '220px' });
+  const state = JSON.stringify([full, voice.members.map(m => [m.accountId, m.muted, m.sharing]), muted, !!cam, !!screenStream]);
+  if (state === voiceDrawn) return;
+  voiceDrawn = state;
+  const size = full ? 'flex:1 1 300px;max-width:48%;height:220px' : 'width:200px;height:130px';
+  const cards = voice.members.map(m => {
+    const card = el('div', '', `position:relative;${size};display:grid;place-items:center;background:#1e2026;border:2px solid transparent;border-radius:10px`);
+    card.dataset.id = m.accountId;
+    const avatar = el(m.avatar ? 'img' : 'div', m.avatar ? '' : m.nickname.slice(0, 2).toUpperCase(), 'width:72px;height:72px;border-radius:50%;object-fit:cover;background:#35373c;display:grid;place-items:center');
+    if (m.avatar) avatar.src = m.avatar;
+    card.append(avatar, el('div', `${m.muted ? '🔇 ' : ''}${m.nickname}`, 'position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.7);padding:3px 8px;border-radius:6px;font-size:12px'));
+    if (m.sharing) card.appendChild(liveBadge('position:absolute;top:8px;right:8px'));
+    return card;
+  });
+  const streams = [cam, screenStream, ...[...peers.values()].flatMap(p => [...p.streams.keys()])];
+  const videos = streams.filter(s => s?.getVideoTracks().some(t => t.readyState === 'live')).map(s => {
+    const video = voiceTile(s);
+    video.style.cssText = `${size};object-fit:contain;background:#111;border-radius:10px`;
+    return video;
+  });
+  const bar = el('div', '', 'width:100%;display:flex;gap:8px;justify-content:center');
+  [[muted ? 'Ativar mic' : 'Mutar', toggleMute], [cam ? 'Desligar câmera' : 'Câmera', toggleCam],
+    ...(screenStream ? [] : [['Transmitir tela', toggleShare]]), ['Desconectar', leaveVoice, '#da373c']]
+    .forEach(([label, action, color = '#2b2e37']) => {
+      const btn = el('button', label, `border:0;border-radius:8px;padding:9px 14px;color:#fff;cursor:pointer;background:${color}`);
+      btn.onclick = () => { action(); voiceDrawn = ''; drawVoice(); };
+      bar.appendChild(btn);
+    });
+  voiceGrid.replaceChildren(...videos, ...cards, bar);
+  videos.forEach(v => v.play().catch(() => {}));
+}
+
+const liveBadge = css => el('span', 'AO VIVO', `background:#da373c;color:#fff;font-size:10px;font-weight:700;border-radius:999px;padding:2px 7px;${css}`);
+
+setInterval(() => {
+  if (!voice) return;
+  voiceGrid.querySelectorAll('[data-id]').forEach(card => {
+    const id = card.dataset.id;
+    const stream = id === myId() ? mic : [...(peers.get(id)?.streams.keys() || [])].find(s => !s.getVideoTracks().length);
+    card.style.borderColor = isSpeaking(stream) ? '#23a55a' : 'transparent';
+  });
+}, 150);
+
+const endDmCall = endCall;
+endCall = () => voice ? leaveVoice() : endDmCall();
+const enterDmCall = enterCall;
+enterCall = (action, peer) => { leaveVoice(); return enterDmCall(action, peer); };
+const baseCallUi = updateCallUi;
+updateCallUi = () => {
+  if (voice) inCall = true;
+  baseCallUi();
+  if (voice) document.getElementById('callSub').textContent = voice.name;
+};
+const toggleDmCall = toggleCall;
+toggleCall = () => voice ? leaveVoice() : toggleDmCall();
+const baseDeafen = toggleDeafen;
+toggleDeafen = () => { baseDeafen(); peers.forEach(p => p.streams.forEach(s => s.audio.muted = deafened)); };
+
+const textChannel = openChannel;
+openChannel = id => { voiceOpen = false; textChannel(id); drawVoice(); };
+const viewBeforeVoice = switchView;
+switchView = function (view, title) {
+  document.querySelector('.activity-pane').style.display = '';
+  document.querySelector('.stage-body').style.gridTemplateColumns = '';
+  document.getElementById('messages').style.display = '';
+  voiceGrid.style.display = 'none';
+  voiceOpen = false;
+  viewBeforeVoice(view, title);
 };
 
 // ===== Inicialização (no final, depois de tudo declarado) =====
