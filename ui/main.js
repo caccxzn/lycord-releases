@@ -605,7 +605,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://def-calibration-airports-packed.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://troy-vacation-bidder-kim.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
@@ -1459,7 +1459,7 @@ function drawCall() {
       button('Desligar', endCall, '#da373c')
     ] : [
       button('Juntar-se à chamada', () => enterCall('join', call.peer), '#23a55a'),
-      button('Ignorar', endCall, '#da373c')
+      button('Ignorar', ignoreCall, '#da373c')
     ]));
   }
   layoutCall();
@@ -2088,7 +2088,19 @@ setInterval(() => {
 const endDmCall = endCall;
 endCall = () => voice ? leaveVoice() : endDmCall();
 const enterDmCall = enterCall;
-enterCall = (action, peer) => { leaveVoice(); return enterDmCall(action, peer); };
+// Só uma chamada por vez: sai da anterior antes de entrar em outra
+enterCall = (action, peer) => {
+  if (call?.joined && call.peer === peer) return openDm(peer);
+  leaveVoice();
+  if (call?.joined) endDmCall();
+  return enterDmCall(action, peer);
+};
+// Ignorar uma ligação não derruba a call em que você está
+function ignoreCall() {
+  callApi('ignore').catch(() => {});
+  call = null;
+  drawCall();
+}
 const baseCallUi = updateCallUi;
 updateCallUi = () => {
   if (voice) inCall = true;
