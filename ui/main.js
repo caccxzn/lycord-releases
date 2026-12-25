@@ -477,7 +477,7 @@ function closeSettings() {
 }
 
 function selectSettingsTab(tab) {
-  const titles = { account: 'Minha conta', 'account-data': 'Dados de conta', voice: 'Voz, PTT e 1080p60', system: 'Sistema e Bandeja', appearance: 'Aparência' };
+  const titles = { account: 'Minha conta', 'account-data': 'Dados de conta', voice: 'Voz e vídeo', system: 'Sistema e Bandeja', appearance: 'Aparência' };
   document.querySelectorAll('.settings-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.settings-section').forEach(s => s.classList.toggle('hidden', s.id !== `tab-${tab}`));
   document.getElementById('settingsTitle').textContent = titles[tab] || 'Configurações';
@@ -605,7 +605,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://implementation-updates-xhtml-cult.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://obj-joined-wrestling-signature.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
@@ -1454,7 +1454,7 @@ function drawCall() {
     callButtons.replaceChildren(...(call.joined ? [
       button(muted ? 'Ativar mic' : 'Mutar', toggleMute),
       button(camOn ? 'Desligar câmera' : 'Câmera', toggleCam),
-      ...(sharing ? [] : [button('Transmitir tela', toggleShare)]),
+      sharing ? shareControls() : button('Transmitir tela', toggleShare),
       ...open,
       button('Desligar', endCall, '#da373c')
     ] : [
@@ -2077,6 +2077,7 @@ function drawVoice() {
       btn.onclick = () => { action(); voiceDrawn = ''; drawVoice(); };
       bar.appendChild(btn);
     });
+  if (full && screenStream) bar.insertBefore(shareControls(), bar.lastChild);
   voiceGrid.replaceChildren(...videos, ...cards, bar);
   videos.forEach(v => v.play().catch(() => {}));
   if (!full && !voiceGrid.onpointermove) snapVoice();
@@ -2182,7 +2183,6 @@ applyTheme(localStorage.getItem('lycord_theme') || '');
   window.addEventListener(type, e => {
     if (e.button === 3 || e.button === 4) {
       e.preventDefault();
-      e.stopImmediatePropagation();
     }
   }, true));
 window.addEventListener('keydown', e => {
@@ -2190,6 +2190,188 @@ window.addEventListener('keydown', e => {
 }, true);
 history.pushState(null, '');
 window.addEventListener('popstate', () => history.pushState(null, ''));
+
+// ===== Controles de quem transmite =====
+function shareControls() {
+  const group = el('span', '', 'display:inline-flex;gap:2px');
+  const make = (label, title, action) => {
+    const btn = el('button', label, 'border:0;border-radius:8px;padding:9px 12px;cursor:pointer;background:var(--s3);color:var(--text)');
+    btn.title = title;
+    btn.onclick = e => { e.stopPropagation(); action(e); };
+    group.appendChild(btn);
+    return btn;
+  };
+  const stop = make('🖥 Transmitindo', 'Fechar transmissão', stopShare);
+  stop.onmouseenter = () => { stop.textContent = '✕ Fechar transmissão'; stop.style.background = '#da373c'; stop.style.color = '#fff'; };
+  stop.onmouseleave = () => { stop.textContent = '🖥 Transmitindo'; stop.style.background = 'var(--s3)'; stop.style.color = 'var(--text)'; };
+  make('▴', 'Opções da transmissão', e => openMenu(e, [['Mudar a tela transmitida', () => { stopShare(); toggleShare(); }]]));
+  return group;
+}
+
+// ===== Preferências de áudio (só neste PC) =====
+let audioPrefs = {};
+try { audioPrefs = JSON.parse(localStorage.getItem('lycord_audio')) || {}; } catch {}
+audioPrefs.users ||= {};
+const saveAudio = () => localStorage.setItem('lycord_audio', JSON.stringify(audioPrefs));
+const userAudio = id => audioPrefs.users[id] ||= { voice: 100, stream: 100, muted: false };
+
+const askMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+navigator.mediaDevices.getUserMedia = c => askMedia(c.audio && audioPrefs.mic
+  ? { ...c, audio: { ...c.audio, deviceId: { ideal: audioPrefs.mic } } } : c);
+
+// Volume de 0% a 200% por pessoa
+const gains = new Map();
+let mixer = null;
+function remoteAudio() {
+  const list = [];
+  peers.forEach((p, id) => p.streams.forEach(({ audio }, stream) => list.push([audio, stream, id])));
+  if (call) [...callVideos.children].forEach(v => v.srcObject !== screenStream && list.push([v, v.srcObject, call.peer]));
+  return list;
+}
+function applyVolumes() {
+  const live = new Set();
+  for (const [node, stream, id] of remoteAudio()) {
+    if (!stream.getAudioTracks().length) continue;
+    live.add(stream);
+    mixer ||= new AudioContext();
+    if (!gains.has(stream)) {
+      const gain = mixer.createGain();
+      const source = mixer.createMediaStreamSource(stream);
+      source.connect(gain).connect(mixer.destination);
+      gains.set(stream, { gain, source });
+    }
+    node.muted = true;
+    const pref = userAudio(id);
+    const isShare = stream.getVideoTracks().length > 0;
+    const level = isShare ? (pref.muted ? 0 : pref.stream) : pref.voice;
+    gains.get(stream).gain.gain.value = deafened ? 0 : level / 100 * (audioPrefs.output ?? 100) / 100;
+  }
+  gains.forEach((g, stream) => {
+    if (live.has(stream)) return;
+    g.source.disconnect();
+    g.gain.disconnect();
+    gains.delete(stream);
+  });
+  mixer?.resume();
+}
+setInterval(applyVolumes, 200);
+
+// ===== Botão direito na transmissão ou no participante =====
+function personMenu(event, id, isShare) {
+  const pref = userAudio(id);
+  const person = friends.find(f => f.accountId === id) || servers.flatMap(x => x.members).find(m => m.accountId === id);
+  if (!person) return;
+  const key = isShare ? 'stream' : 'voice';
+  openMenu(event, [
+    ...(isShare ? [[pref.muted ? 'Reativar som da transmissão' : 'Silenciar transmissão', () => { pref.muted = !pref.muted; saveAudio(); }]] : []),
+    ['Perfil', () => openProfile(person)],
+    ...(friends.some(f => f.accountId === id) ? [['Mensagem', () => openDm(id)]] : []),
+    ...(friends.some(f => f.accountId === id && f.isFriend) ? [
+      ['Iniciar chamada', () => enterCall('start', id)],
+      ['Desfazer amizade', () => confirm(`Desfazer amizade com ${person.nickname}?`) && friendAction('/friends/remove', { accountId: id }), '#f23f43']
+    ] : [])
+  ]);
+  const menu = document.getElementById('popMenu');
+  const label = el('div', '', 'padding:8px 8px 2px;font-size:13px');
+  const slider = el('input', '', 'width:100%');
+  Object.assign(slider, { type: 'range', min: 0, max: 200, value: pref[key] });
+  const show = () => label.textContent = `${isShare ? 'Volume da transmissão' : 'Volume do usuário'}: ${slider.value}%`;
+  slider.oninput = () => { pref[key] = Number(slider.value); saveAudio(); show(); };
+  show();
+  menu.onclick = e => e.stopPropagation();
+  menu.prepend(label, slider);
+  menu.style.top = `${Math.max(8, Math.min(event.clientY, innerHeight - menu.offsetHeight - 8))}px`;
+}
+
+document.addEventListener('contextmenu', e => {
+  const video = e.target.closest?.('video');
+  const card = e.target.closest?.('[data-id]');
+  let id = card?.dataset.id;
+  if (video) id = remoteAudio().find(([, stream]) => stream === video.srcObject)?.[2];
+  if (!id && video && call && video.srcObject !== screenStream) id = call.peer;
+  if (id && id !== session?.account.accountId) personMenu(e, id, !!video);
+}, true);
+
+// ===== Voz: dispositivos e aperte para falar =====
+let pttHeld = false, recording = false;
+const $ = id => document.getElementById(id);
+const keyName = code => code?.startsWith('Mouse') ? `MOUSE${Number(code.slice(5)) + 1}` : code;
+
+function applyMic() {
+  mic?.getAudioTracks().forEach(t => t.enabled = !muted && (!audioPrefs.ptt || pttHeld));
+}
+setInterval(applyMic, 100);
+
+function mutedWarning() {
+  if ($('mutedTip')) return;
+  const box = $('muteBtn').getBoundingClientRect();
+  const tip = el('div', 'Você está silenciado(a)!', `position:fixed;z-index:1300;background:#248046;color:#fff;padding:8px 12px;border-radius:8px;font-size:13px;left:${Math.max(8, box.left - 80)}px;top:${box.top - 44}px`);
+  tip.id = 'mutedTip';
+  document.body.appendChild(tip);
+  setTimeout(() => tip.remove(), 2000);
+}
+
+function showPtt() {
+  $('pttToggle').checked = !!audioPrefs.ptt;
+  $('pttShow').textContent = keyName(audioPrefs.key || 'KeyV');
+  $('pttKey').value = audioPrefs.key || 'KeyV';
+  $('voiceMode').value = audioPrefs.ptt ? 'ptt' : 'vad';
+  $('pttRecord').textContent = recording ? 'Parar gravação' : 'Editar atalho';
+  $('pttRecord').style.borderColor = recording ? '#f23f43' : 'transparent';
+  updatePttLabel();
+}
+
+function press(code, event) {
+  if (recording) {
+    event.preventDefault();
+    event.stopPropagation();
+    // clicar em "Parar gravação" só cancela; qualquer tecla (ou outro botão do mouse) é gravada
+    const cancel = event.type === 'mousedown' && event.target === $('pttRecord');
+    if (!cancel) audioPrefs.key = code;
+    recording = false;
+    saveAudio();
+    $('pttRecord').blur();
+    if (cancel) setTimeout(showPtt);
+    else showPtt();
+    return;
+  }
+  if (!audioPrefs.ptt || code !== (audioPrefs.key || 'KeyV')) return;
+  if (muted && (call?.joined || voice)) mutedWarning();
+  pttHeld = true;
+  applyMic();
+}
+const release = code => { if (code === (audioPrefs.key || 'KeyV')) { pttHeld = false; applyMic(); } };
+window.addEventListener('keydown', e => !e.repeat && press(e.code, e), true);
+window.addEventListener('keyup', e => release(e.code), true);
+window.addEventListener('mousedown', e => press(`Mouse${e.button}`, e), true);
+window.addEventListener('mouseup', e => release(`Mouse${e.button}`), true);
+window.addEventListener('blur', () => { pttHeld = false; applyMic(); });
+$('pttRecord').onclick = () => { recording = !recording; showPtt(); };
+$('pttToggle').onchange = e => { audioPrefs.ptt = e.target.checked; saveAudio(); showPtt(); };
+
+async function listDevices() {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  for (const [id, kind, saved] of [['micSelect', 'audioinput', audioPrefs.mic], ['outSelect', 'audiooutput', audioPrefs.speaker]]) {
+    $(id).replaceChildren(new Option('Padrão do Windows', ''), ...devices
+      .filter(d => d.kind === kind && d.deviceId !== 'default')
+      .map((d, i) => new Option(d.label || `Dispositivo ${i + 1}`, d.deviceId)));
+    $(id).value = saved || '';
+  }
+  $('outVolume').value = audioPrefs.output ?? 100;
+}
+$('micSelect').onchange = e => { audioPrefs.mic = e.target.value; saveAudio(); toast('O microfone novo vale a partir da próxima chamada.'); };
+$('outSelect').onchange = e => {
+  audioPrefs.speaker = e.target.value;
+  saveAudio();
+  mixer ||= new AudioContext();
+  mixer.setSinkId?.(e.target.value).catch(() => {});
+};
+$('outVolume').oninput = e => { audioPrefs.output = Number(e.target.value); saveAudio(); };
+if (audioPrefs.speaker) { mixer = new AudioContext(); mixer.setSinkId?.(audioPrefs.speaker).catch(() => {}); }
+
+const tabBeforeDevices = selectSettingsTab;
+selectSettingsTab = tab => { tabBeforeDevices(tab); if (tab === 'voice') { listDevices(); showPtt(); } };
+showPtt();
 
 // ===== Inicialização (no final, depois de tudo declarado) =====
 renderServers();

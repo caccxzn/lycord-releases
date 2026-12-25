@@ -301,14 +301,20 @@
         </div>
 
         <div id="tab-voice" class="settings-section hidden">
-          <label>Modo de entrada de voz</label>
-          <select id="voiceMode" onchange="updatePttLabel()">
-            <option value="ptt">Aperte para falar (PTT)</option>
-            <option value="vad">Deteccao automatica</option>
-          </select>
-          <label>Tecla de atalho PTT</label>
-          <input id="pttKey" type="text" value="KeyV" oninput="updatePttLabel()" />
-          <div id="activityPtt" class="muted-sm">Aperte para falar: KeyV</div>
+          <label for="micSelect">Microfone</label>
+          <select id="micSelect"></select>
+          <label for="outSelect">Alto-falante</label>
+          <select id="outSelect"></select>
+          <label for="outVolume">Volume de saída</label>
+          <input id="outVolume" type="range" min="0" max="200" style="width:100%" />
+          <label><input id="pttToggle" type="checkbox" /> Aperte para falar</label>
+          <div class="info-row">
+            <div><div class="info-label">Atalho (funciona com o Lycord em foco)</div><div id="pttShow" class="info-value"></div></div>
+            <button id="pttRecord" type="button" class="chip-btn" style="border:2px solid transparent">Editar atalho</button>
+          </div>
+          <div id="activityPtt" class="muted-sm"></div>
+          <select id="voiceMode" hidden><option value="ptt"></option><option value="vad"></option></select>
+          <input id="pttKey" type="hidden" />
         </div>
 
         <div id="tab-appearance" class="settings-section hidden">

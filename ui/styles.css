@@ -742,3 +742,8 @@ textarea { resize: vertical; margin-top: 6px; }
 :root[data-theme="red"] .main-stage, :root[data-theme="red"] .activity-pane { background: transparent; }
 :root[data-theme="light"] .search-trigger, :root[data-theme="light"] .dock-card, :root[data-theme="light"] .user-dock-row { background: #e6e8eb; color: #1e1f22; }
 :root[data-theme="light"] .user-banner-bg { opacity: .15 !important; }
+
+/* Nada selecionável, exceto mensagens e campos de texto */
+body { -webkit-user-select: none; user-select: none; }
+.messages .msg, input, textarea { -webkit-user-select: text; user-select: text; }
+img, video { -webkit-user-drag: none; }
