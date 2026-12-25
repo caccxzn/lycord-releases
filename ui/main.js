@@ -477,7 +477,7 @@ function closeSettings() {
 }
 
 function selectSettingsTab(tab) {
-  const titles = { account: 'Minha conta', 'account-data': 'Dados de conta', voice: 'Voz, PTT e 1080p60', system: 'Sistema e Bandeja' };
+  const titles = { account: 'Minha conta', 'account-data': 'Dados de conta', voice: 'Voz, PTT e 1080p60', system: 'Sistema e Bandeja', appearance: 'Aparência' };
   document.querySelectorAll('.settings-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.settings-section').forEach(s => s.classList.toggle('hidden', s.id !== `tab-${tab}`));
   document.getElementById('settingsTitle').textContent = titles[tab] || 'Configurações';
@@ -605,7 +605,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://gpl-big-jul-knights.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://implementation-updates-xhtml-cult.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
@@ -1006,7 +1006,7 @@ function openDm(id) {
   card.onclick = () => openProfile(f);
   const banner = el('div', '', 'height:90px;border-radius:10px;background:#5865f2 center/cover');
   if (f.banner) banner.style.backgroundImage = `url("${f.banner}")`;
-  const avatar = el('img', '', 'width:72px;height:72px;border-radius:50%;object-fit:cover;margin-top:-44px;margin-left:10px;border:4px solid #1e2026;background:#2b2e37');
+  const avatar = el('img', '', 'width:72px;height:72px;border-radius:50%;object-fit:cover;margin-top:-44px;margin-left:10px;border:4px solid var(--s2);background:var(--s3)');
   if (f.avatar) avatar.src = f.avatar;
   card.append(banner, avatar, el('strong', f.nickname), el('div', `@${f.username}`, 'opacity:.7'),
     el('div', f.bio, 'white-space:pre-wrap;overflow-wrap:anywhere'));
@@ -1067,7 +1067,7 @@ document.addEventListener('click', closeMenu);
 function messageMenu(event, m, mine) {
   event.preventDefault();
   closeMenu();
-  const menu = el('div', '', 'position:fixed;z-index:500;min-width:190px;padding:6px;border-radius:8px;background:#111318;border:1px solid #333845;display:flex;flex-direction:column');
+  const menu = el('div', '', 'position:fixed;z-index:500;min-width:190px;padding:6px;border-radius:8px;background:var(--s0);border:1px solid var(--s4);display:flex;flex-direction:column');
   menu.id = 'popMenu';
   const add = (label, action, color = '#f2f3f5') => {
     const btn = el('button', label, `background:none;border:0;text-align:left;padding:8px;cursor:pointer;color:${color}`);
@@ -1136,7 +1136,7 @@ const QUALITY = {
 let call = null, pc = null, pcJoin = null, mic = null, cam = null, screenStream = null;
 let signalQueue = Promise.resolve(), polling = false, callDrawn = '', corner = 'br';
 
-const callBox = el('div', '', 'background:#000;border:1px solid #333845;border-radius:12px;padding:10px;text-align:center;touch-action:none');
+const callBox = el('div', '', 'background:var(--stage);border:1px solid var(--s4);border-radius:12px;padding:10px;text-align:center;touch-action:none');
 const callHead = el('div');
 const callVideos = el('div', '', 'display:flex;gap:6px;justify-content:center;flex-wrap:wrap');
 const callButtons = el('div', '', 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px');
@@ -1168,8 +1168,8 @@ function layoutCall() {
   [...callVideos.children].forEach(v => {
     const has = v.srcObject.getVideoTracks().some(t => t.readyState === 'live');
     v.style.cssText = !has ? 'display:none'
-      : v === focused ? 'order:-1;width:100%;height:100%;object-fit:contain;background:#000'
-      : `width:${floating ? '100%' : '180px'};height:101px;object-fit:contain;background:#111;border:1px solid #333845;border-radius:8px;cursor:pointer`;
+      : v === focused ? 'order:-1;width:100%;height:100%;object-fit:contain;background:var(--stage)'
+      : `width:${floating ? '100%' : '180px'};height:101px;object-fit:contain;background:#111;border:1px solid var(--s4);border-radius:8px;cursor:pointer`;
   });
 }
 
@@ -1346,7 +1346,7 @@ function toggleShare() {
   if (!call?.joined && !voice) return;
   if (screenStream) return stopShare();
   const back = el('div', '', 'position:fixed;inset:0;z-index:1200;display:grid;place-items:center;background:rgba(0,0,0,.7)');
-  const box = el('div', '', 'background:#1e2026;color:#f2f3f5;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:8px;min-width:280px');
+  const box = el('div', '', 'background:var(--s2);color:#f2f3f5;border:1px solid rgba(var(--ink), .12);border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:8px;min-width:280px');
   box.append(el('strong', 'Transmitir tela'), el('div', 'Escolha a qualidade. Depois, escolha o monitor ou a janela.', 'font-size:13px;opacity:.7'));
   for (const [label, [width, height, frameRate, maxBitrate]] of Object.entries(QUALITY)) {
     const btn = el('button', label);
@@ -1440,13 +1440,13 @@ function drawCall() {
     const name = friend?.nickname || 'Amigo';
     callHead.textContent = !call.joined ? `${name} está ligando` : call.peerJoinId ? `Em ligação com ${name}` : `Chamando ${name}...`;
     callPeople.replaceChildren(...[[profile.avatar, profile.nickname, call.joined], [friend?.avatar, name, !!call.peerJoinId]].map(([src, title, on]) => {
-      const img = el(src ? 'img' : 'div', src ? '' : title.slice(0, 2).toUpperCase(), `display:grid;place-items:center;width:64px;height:64px;border-radius:50%;object-fit:cover;background:#2b2e37;border:3px solid #333845;opacity:${on ? 1 : .5}`);
+      const img = el(src ? 'img' : 'div', src ? '' : title.slice(0, 2).toUpperCase(), `display:grid;place-items:center;width:64px;height:64px;border-radius:50%;object-fit:cover;background:var(--s3);border:3px solid var(--s4);opacity:${on ? 1 : .5}`);
       if (src) img.src = src;
       img.title = title;
       return img;
     }));
-    const button = (label, action, color = '#2b2e37') => {
-      const btn = el('button', label, `border:0;border-radius:8px;padding:10px 14px;cursor:pointer;color:#fff;background:${color}`);
+    const button = (label, action, color = 'var(--s3)') => {
+      const btn = el('button', label, `border:0;border-radius:8px;padding:10px 14px;cursor:pointer;color:${color.startsWith('var') ? 'var(--text)' : '#fff'};background:${color}`);
       btn.onclick = action;
       return btn;
     };
@@ -1484,7 +1484,7 @@ function openMenu(event, items) {
   event.preventDefault();
   event.stopPropagation();
   closeMenu();
-  const menu = el('div', '', 'position:fixed;z-index:1100;min-width:220px;padding:6px;border-radius:8px;background:#111318;border:1px solid #333845;display:flex;flex-direction:column');
+  const menu = el('div', '', 'position:fixed;z-index:1100;min-width:220px;padding:6px;border-radius:8px;background:var(--s0);border:1px solid var(--s4);display:flex;flex-direction:column');
   menu.id = 'popMenu';
   items.forEach(([label, action, color = '#f2f3f5']) => {
     const btn = el('button', label, `background:none;border:0;text-align:left;padding:8px;cursor:pointer;color:${color}`);
@@ -1519,8 +1519,8 @@ function muteMenu(event, id) {
 function inviteDialog(id) {
   const srv = servers.find(s => s.id === id);
   const back = el('div', '', 'position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:rgba(0,0,0,.7)');
-  const box = el('div', '', 'width:min(380px,92vw);max-height:80vh;overflow:auto;background:#1e2026;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:18px');
-  const search = el('input', '', 'width:100%;margin:10px 0;padding:10px;border-radius:8px;border:1px solid #333845;background:#14161b;color:#fff');
+  const box = el('div', '', 'width:min(380px,92vw);max-height:80vh;overflow:auto;background:var(--s2);border:1px solid rgba(var(--ink), .12);border-radius:12px;padding:18px');
+  const search = el('input', '', 'width:100%;margin:10px 0;padding:10px;border-radius:8px;border:1px solid var(--s4);background:var(--s1);color:#fff');
   search.placeholder = 'Buscar amigos';
   const list = el('div');
   const draw = () => {
@@ -1584,14 +1584,14 @@ function drawServer() {
     const category = c.type === 'category';
     const row = el('div', category ? c.name.toUpperCase() : `${c.type === 'voice' ? '🔊' : '#'} ${c.name}`,
       category ? 'padding:12px 8px 4px;font-size:11px;opacity:.6'
-        : `padding:6px 8px;border-radius:6px;cursor:pointer;background:${c.id === channelId ? '#35373c' : 'none'}`);
+        : `padding:6px 8px;border-radius:6px;cursor:pointer;background:${c.id === channelId ? 'var(--s4)' : 'none'}`);
     if (c.type === 'text') row.onclick = () => openChannel(c.id);
     if (c.type === 'voice') row.onclick = () => joinVoice(c);
     row.oncontextmenu = e => channelMenu(e, c);
     list.appendChild(row);
     (c.voice || []).forEach(m => {
       const person = el('div', '', 'display:flex;align-items:center;gap:8px;padding:3px 8px 3px 28px;font-size:13px');
-      const face = el(m.avatar ? 'img' : 'div', '', 'width:22px;height:22px;border-radius:50%;object-fit:cover;background:#35373c;flex-shrink:0');
+      const face = el(m.avatar ? 'img' : 'div', '', 'width:22px;height:22px;border-radius:50%;object-fit:cover;background:var(--s4);flex-shrink:0');
       if (m.avatar) face.src = m.avatar;
       person.append(face, el('span', m.nickname, 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'));
       if (m.muted) person.appendChild(el('span', '🔇'));
@@ -1719,9 +1719,9 @@ const ICONS = {
   max: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   min: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5'
 };
-const fullBtn = el('button', '', 'position:absolute;right:6px;bottom:6px;width:32px;height:32px;padding:6px;border:0;border-radius:6px;background:rgba(255,255,255,.08);color:#fff;cursor:pointer;transition:transform .15s,background .15s');
+const fullBtn = el('button', '', 'position:absolute;right:6px;bottom:6px;width:32px;height:32px;padding:6px;border:0;border-radius:6px;background:rgba(var(--ink), .08);color:#fff;cursor:pointer;transition:transform .15s,background .15s');
 fullBtn.onmouseenter = () => { fullBtn.style.transform = 'scale(1.15)'; fullBtn.style.background = '#5865f2'; };
-fullBtn.onmouseleave = () => { fullBtn.style.transform = ''; fullBtn.style.background = 'rgba(255,255,255,.08)'; };
+fullBtn.onmouseleave = () => { fullBtn.style.transform = ''; fullBtn.style.background = 'rgba(var(--ink), .08)'; };
 fullBtn.onclick = () => { callMode = callMode === 'max' ? 'normal' : 'max'; drawCall(); };
 callBox.appendChild(fullBtn);
 
@@ -1748,7 +1748,7 @@ setInterval(() => {
   const remote = [...callVideos.children].map(v => v.srcObject).find(s => s !== screenStream && !s.getVideoTracks().length);
   [mic, remote].forEach((stream, i) => {
     const avatar = callPeople.children[i];
-    if (avatar) avatar.style.borderColor = isSpeaking(stream) ? '#23a55a' : '#333845';
+    if (avatar) avatar.style.borderColor = isSpeaking(stream) ? '#23a55a' : 'var(--s4)';
   });
 }, 150);
 
@@ -1800,11 +1800,11 @@ function openProfile(p) {
   const friend = friends.find(f => f.accountId === p.accountId);
   const back = el('div', '', 'position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:rgba(0,0,0,.75)');
   back.onclick = e => e.target === back && back.remove();
-  const box = el('div', '', 'display:flex;flex-wrap:wrap;gap:24px;width:min(720px,94vw);height:min(600px,90vh);overflow:auto;padding:28px;border-radius:14px;background:linear-gradient(#1e2026,#15172b);border:1px solid rgba(255,255,255,.12);position:relative;align-content:flex-start');
-  const left = el('div', '', 'width:290px;background:#111318;border-radius:12px;overflow:hidden;padding-bottom:18px;min-height:100%');
+  const box = el('div', '', 'display:flex;flex-wrap:wrap;gap:24px;width:min(720px,94vw);height:min(600px,90vh);overflow:auto;padding:28px;border-radius:14px;background:linear-gradient(var(--s2),var(--s3));border:1px solid rgba(var(--ink), .12);position:relative;align-content:flex-start');
+  const left = el('div', '', 'width:290px;background:var(--s0);border-radius:12px;overflow:hidden;padding-bottom:18px;min-height:100%');
   const banner = el('div', '', 'height:110px;background:#5865f2 center/cover');
   if (p.banner) banner.style.backgroundImage = `url("${p.banner}")`;
-  const avatar = el(p.avatar ? 'img' : 'div', '', 'display:block;width:96px;height:96px;margin:-50px 0 0 18px;border-radius:50%;object-fit:cover;background:#2b2e37;border:6px solid #111318');
+  const avatar = el(p.avatar ? 'img' : 'div', '', 'display:block;width:96px;height:96px;margin:-50px 0 0 18px;border-radius:50%;object-fit:cover;background:var(--s3);border:6px solid var(--s0)');
   if (p.avatar) avatar.src = p.avatar;
   const info = el('div', '', 'padding:8px 18px');
   const actions = el('div', '', 'display:flex;gap:8px;margin:12px 0');
@@ -1819,7 +1819,7 @@ function openProfile(p) {
     if (!friend?.isFriend) button('Adicionar', () => addByAccount(p));
     button('⋯', e => userMenu(e, p));
   }
-  const note = el('textarea', '', 'width:100%;margin-top:4px;background:transparent;color:#f2f3f5;border:1px solid #333845;border-radius:6px;padding:6px');
+  const note = el('textarea', '', 'width:100%;margin-top:4px;background:transparent;color:#f2f3f5;border:1px solid var(--s4);border-radius:6px;padding:6px');
   note.placeholder = 'Clique para adicionar uma nota';
   note.value = profile.notes?.[p.accountId] || '';
   note.onchange = () => setPref('notes', p.accountId, note.value.slice(0, 200));
@@ -1829,8 +1829,8 @@ function openProfile(p) {
   left.append(banner, avatar, info);
   const mutual = servers.filter(s => s.members.some(m => m.accountId === p.accountId));
   const right = el('div', '', 'flex:1;min-width:220px');
-  right.append(el('strong', `${mutual.length} servidores em comum`, 'display:block;border-bottom:1px solid #333845;padding-bottom:10px;margin-bottom:10px'),
-    ...mutual.map(s => el('div', s.name, 'padding:12px;margin-bottom:6px;border-radius:8px;background:rgba(255,255,255,.06)')));
+  right.append(el('strong', `${mutual.length} servidores em comum`, 'display:block;border-bottom:1px solid var(--s4);padding-bottom:10px;margin-bottom:10px'),
+    ...mutual.map(s => el('div', s.name, 'padding:12px;margin-bottom:6px;border-radius:8px;background:rgba(var(--ink), .06)')));
   const close = el('button', '✕', 'position:absolute;top:8px;right:8px');
   close.className = 'settings-close';
   close.onclick = () => back.remove();
@@ -1874,7 +1874,7 @@ friendRow = function (f, extra, actions = []) {
 let voice = null, voiceOpen = false, voiceDrawn = '', voiceBusy = false, voiceQueue = Promise.resolve();
 const peers = new Map();
 const tiles = new Map(); // id do stream -> <video>
-const voiceGrid = el('div', '', 'display:none;background:#000;overflow:auto;padding:10px;gap:8px;flex-wrap:wrap;align-content:center;justify-content:center');
+const voiceGrid = el('div', '', 'display:none;background:var(--stage);overflow:auto;padding:10px;gap:8px;flex-wrap:wrap;align-content:center;justify-content:center');
 document.getElementById('chatView').prepend(voiceGrid);
 
 const voiceApi = (action, extra = {}, v = voice) => api('/voice', { token: session.token, id: v.serverId, channel: v.channelId, action, ...extra });
@@ -2046,17 +2046,17 @@ function drawVoice() {
   }
   Object.assign(voiceGrid.style, { display: 'flex', touchAction: 'none' }, full
     ? { position: 'static', flex: '1', width: 'auto', height: 'auto', maxHeight: '', cursor: 'default', zIndex: '', border: '0', borderRadius: '0' }
-    : { position: 'fixed', flex: '', width: '280px', height: 'auto', maxHeight: '60vh', cursor: 'grab', zIndex: '900', border: '1px solid #333845', borderRadius: '12px' });
+    : { position: 'fixed', flex: '', width: '280px', height: 'auto', maxHeight: '60vh', cursor: 'grab', zIndex: '900', border: '1px solid var(--s4)', borderRadius: '12px' });
   const state = JSON.stringify([full, voice.members.map(m => [m.accountId, m.muted, m.sharing]), muted, !!cam, !!screenStream]);
   if (state === voiceDrawn) return;
   voiceDrawn = state;
   const size = full ? 'flex:1 1 300px;max-width:48%;height:220px' : 'width:124px;height:96px';
   const cards = voice.members.map(m => {
-    const card = el('div', '', `position:relative;${size};display:grid;place-items:center;background:#1e2026;border:2px solid transparent;border-radius:10px`);
+    const card = el('div', '', `position:relative;${size};display:grid;place-items:center;background:var(--s2);border:2px solid transparent;border-radius:10px`);
     card.dataset.id = m.accountId;
-    const avatar = el(m.avatar ? 'img' : 'div', m.avatar ? '' : m.nickname.slice(0, 2).toUpperCase(), 'width:72px;height:72px;border-radius:50%;object-fit:cover;background:#35373c;display:grid;place-items:center');
+    const avatar = el(m.avatar ? 'img' : 'div', m.avatar ? '' : m.nickname.slice(0, 2).toUpperCase(), 'width:72px;height:72px;border-radius:50%;object-fit:cover;background:var(--s4);display:grid;place-items:center');
     if (m.avatar) avatar.src = m.avatar;
-    card.append(avatar, el('div', `${m.muted ? '🔇 ' : ''}${m.nickname}`, 'position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.7);padding:3px 8px;border-radius:6px;font-size:12px'));
+    card.append(avatar, el('div', `${m.muted ? '🔇 ' : ''}${m.nickname}`, 'position:absolute;left:8px;bottom:8px;color:#fff;background:rgba(0,0,0,.7);padding:3px 8px;border-radius:6px;font-size:12px'));
     if (m.sharing) card.appendChild(liveBadge('position:absolute;top:8px;right:8px'));
     return card;
   });
@@ -2072,8 +2072,8 @@ function drawVoice() {
     ...(screenStream ? [] : [['Transmitir tela', toggleShare]]), ['Desconectar', leaveVoice, '#da373c']]
     : [['Abrir', () => { if (serverId !== v.serverId) openServer(v.serverId); voiceOpen = true; }],
       [muted ? 'Ativar mic' : 'Mutar', toggleMute], ['Sair', leaveVoice, '#da373c']])
-    .forEach(([label, action, color = '#2b2e37']) => {
-      const btn = el('button', label, `border:0;border-radius:8px;padding:9px 14px;color:#fff;cursor:pointer;background:${color}`);
+    .forEach(([label, action, color = 'var(--s3)']) => {
+      const btn = el('button', label, `border:0;border-radius:8px;padding:9px 14px;color:${color.startsWith('var') ? 'var(--text)' : '#fff'};cursor:pointer;background:${color}`);
       btn.onclick = () => { action(); voiceDrawn = ''; drawVoice(); };
       bar.appendChild(btn);
     });
@@ -2168,6 +2168,28 @@ joinVoice = channel => {
   joinChain = joinChain.then(async () => { await joinVoiceRoom(channel); placeMe(); refreshVoiceList(); });
   return joinChain;
 };
+
+// ===== Temas =====
+function applyTheme(name) {
+  document.documentElement.dataset.theme = name;
+  localStorage.setItem('lycord_theme', name);
+  document.getElementById('themeSelect').value = name;
+}
+applyTheme(localStorage.getItem('lycord_theme') || '');
+
+// ===== Botões laterais do mouse (voltar/avançar) desativados =====
+['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'auxclick'].forEach(type =>
+  window.addEventListener(type, e => {
+    if (e.button === 3 || e.button === 4) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true));
+window.addEventListener('keydown', e => {
+  if ((e.altKey && ['ArrowLeft', 'ArrowRight'].includes(e.key)) || ['BrowserBack', 'BrowserForward'].includes(e.key)) e.preventDefault();
+}, true);
+history.pushState(null, '');
+window.addEventListener('popstate', () => history.pushState(null, ''));
 
 // ===== Inicialização (no final, depois de tudo declarado) =====
 renderServers();

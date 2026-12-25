@@ -251,6 +251,7 @@
         <button class="settings-tab" data-tab="account-data" onclick="selectSettingsTab('account-data')">Dados de conta</button>
         <button class="settings-tab" data-tab="voice" onclick="selectSettingsTab('voice')">Voz, PTT e 1080p60</button>
         <button class="settings-tab" data-tab="system" onclick="selectSettingsTab('system')">Sistema e Bandeja</button>
+        <button class="settings-tab" data-tab="appearance" onclick="selectSettingsTab('appearance')">Aparência</button>
         <div class="settings-nav-spacer"></div>
         <button class="settings-logout-btn" onclick="openLogoutConfirm()">
           <span aria-hidden="true">⎋</span>
@@ -308,6 +309,16 @@
           <label>Tecla de atalho PTT</label>
           <input id="pttKey" type="text" value="KeyV" oninput="updatePttLabel()" />
           <div id="activityPtt" class="muted-sm">Aperte para falar: KeyV</div>
+        </div>
+
+        <div id="tab-appearance" class="settings-section hidden">
+          <label for="themeSelect">Tema</label>
+          <select id="themeSelect" onchange="applyTheme(this.value)">
+            <option value="">Cinza</option>
+            <option value="dark">Escuro</option>
+            <option value="light">Claro</option>
+            <option value="red">Vermelho vinho</option>
+          </select>
         </div>
 
         <div id="tab-system" class="settings-section hidden">
@@ -482,8 +493,8 @@
   </div>
 
   
-  <div id="authGate" class="auth-gate hidden" style="position:fixed;inset:0;z-index:999;display:grid;place-items:center;overflow:auto;background:#111318;color:#f2f3f5">
-    <div style="width:min(380px,92vw);background:#1e2026;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:24px">
+  <div id="authGate" class="auth-gate hidden" style="position:fixed;inset:0;z-index:999;display:grid;place-items:center;overflow:auto;background:var(--s0);color:#f2f3f5">
+    <div style="width:min(380px,92vw);background:var(--s2);border:1px solid rgba(var(--ink), .12);border-radius:12px;padding:24px">
       <div class="auth-brand"><h1>Lycord</h1></div>
       <div class="auth-tabs">
         <button type="button" id="tabLogin" class="tab auth-tab active" onclick="setAuthMode('login')">Entrar</button>
