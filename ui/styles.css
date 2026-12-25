@@ -702,3 +702,25 @@ textarea { resize: vertical; margin-top: 6px; }
 .logout-confirm-btn:hover {
   background: #a1282c;
 }
+
+/* ===== Rolagem só dentro do chat ===== */
+.app-shell { grid-template-rows: minmax(0, 1fr); }
+.server-rail, .dm-sidebar, .main-stage, .stage-body, .center-pane, .messages, .activity-pane { min-height: 0; }
+.stage-body { grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+#chatView { overflow: hidden; }
+#dmList, .activity-pane { overflow-y: auto; }
+#dmList { flex: 1; min-height: 0; }
+.messages { flex: 1 1 0; overflow-y: auto; overflow-x: hidden; }
+.composer, .top-bar { flex-shrink: 0; }
+
+/* ===== Mensagens compactas ===== */
+.messages { gap: 0; padding: 8px 16px; }
+.messages::before { content: ""; margin-top: auto; }
+.msg, .msg * { line-height: 1.35; }
+.messages .msg { display: flex; flex-shrink: 0; align-items: flex-start; max-width: 100%; margin-top: 10px; padding: 1px 6px; border: 0; border-radius: 4px; background: none; font-size: 14px; }
+.messages .msg.grouped { margin-top: 0; }
+.messages .msg.grouped .msg-head { display: none; }
+.messages .msg:hover { background: rgba(255, 255, 255, 0.05); }
+.messages .msg .mini-btn { visibility: hidden; padding: 0 6px; }
+.messages .msg:hover .mini-btn { visibility: visible; }
+.composer { margin: 0 16px 12px; }

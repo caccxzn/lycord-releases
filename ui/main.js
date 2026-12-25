@@ -605,7 +605,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://starter-careers-chester-repeat.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://housing-designation-newsletters-brought.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
@@ -1032,18 +1032,24 @@ async function dmRequest(extra = {}) {
   }
 }
 
+// Mesma pessoa em menos de 5 minutos: não repete o nome
+function grouped(list, i) {
+  return i > 0 && list[i - 1].from === list[i].from && list[i].ts - list[i - 1].ts < 300000;
+}
+
 function drawMessages(list) {
   const stamp = JSON.stringify(list);
   if (stamp === dmShown) return;
   dmShown = stamp;
   const box = document.getElementById('messages');
   const friend = friends.find(x => x.accountId === dmId);
-  box.replaceChildren(...list.map(m => {
+  box.replaceChildren(...list.map((m, i) => {
     const mine = m.from === session.account.accountId;
     const row = el('div', '', 'justify-content:space-between;gap:8px');
-    row.className = 'msg';
-    const body = el('div', '', 'min-width:0;overflow-wrap:anywhere');
+    row.className = grouped(list, i) ? 'msg grouped' : 'msg';
+    const body = el('div', '', 'flex:1;min-width:0;overflow-wrap:anywhere');
     const head = el('div', `${mine ? profile.nickname : friend?.nickname} · ${new Date(m.ts).toLocaleString('pt-BR')}${m.edited ? ' (editada)' : ''}`, 'font-size:12px;opacity:.65');
+    head.className = 'msg-head';
     body.append(head, el('div', m.text, 'white-space:pre-wrap'));
     const more = el('button', '⋯');
     more.className = 'mini-btn';
@@ -1611,10 +1617,14 @@ async function channelRequest(extra = {}) {
     if (channel !== channelId || stamp === channelShown) return true;
     channelShown = stamp;
     const box = document.getElementById('messages');
-    box.replaceChildren(...messages.map(m => {
-      const row = el('div', '', 'display:block');
-      row.className = 'msg';
-      row.append(el('div', `${m.name} · ${new Date(m.ts).toLocaleString('pt-BR')}`, 'font-size:12px;opacity:.65'), el('div', m.text, 'white-space:pre-wrap;overflow-wrap:anywhere'));
+    box.replaceChildren(...messages.map((m, i) => {
+      const row = el('div');
+      row.className = grouped(messages, i) ? 'msg grouped' : 'msg';
+      const body = el('div', '', 'min-width:0');
+      const head = el('div', `${m.name} · ${new Date(m.ts).toLocaleString('pt-BR')}`, 'font-size:12px;opacity:.65');
+      head.className = 'msg-head';
+      body.append(head, el('div', m.text, 'white-space:pre-wrap;overflow-wrap:anywhere'));
+      row.appendChild(body);
       return row;
     }));
     box.scrollTop = box.scrollHeight;
