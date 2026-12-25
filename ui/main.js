@@ -431,7 +431,7 @@ function renderFriends() {
       ...outgoingRequests.filter(match).map(f => friendRow(f, `@${f.username} · pedido enviado`))
     ];
   } else {
-    rows = friends.filter(f => match(f) && (friendFilter === 'all' || f.state === 'online')).map(f => friendRow(f));
+    rows = friends.filter(f => f.isFriend && match(f) && (friendFilter === 'all' || f.state === 'online')).map(f => friendRow(f));
   }
   const label = { pending: 'Pendente', online: 'Disponível', all: 'Todos' }[friendFilter];
   document.getElementById('friendsCount').textContent = `${label} — ${rows.length}`;
@@ -605,7 +605,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://affecting-ddr-shows-belt.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://starter-careers-chester-repeat.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
@@ -709,11 +709,13 @@ async function syncNow() {
     if (session?.token !== token || changes !== localChanges || !res.data) return;
     syncRev = res.rev;
     const { account, incoming, outgoing } = res.data;
-    friends.splice(0, friends.length, ...res.data.friends.map(f => ({ ...f, isFriend: true })));
+    friends.splice(0, friends.length, ...res.data.friends
+      .map(f => ({ ...f, nickname: account.profile?.nicknames?.[f.accountId] || f.nickname }))
+      .sort((a, b) => !!account.profile?.pinned?.[b.accountId] - !!account.profile?.pinned?.[a.accountId]));
     pendingRequests.splice(0, pendingRequests.length, ...incoming);
     outgoingRequests.splice(0, outgoingRequests.length, ...outgoing);
     applyAccount(account);
-    applyServers(res.data.servers, res.data.invites);
+    applyServers(res.data.servers || [], res.data.invites || []);
     renderBadges();
     renderDms();
     renderFriends();
@@ -1000,6 +1002,8 @@ function openDm(id) {
   document.getElementById('activeNowList').classList.add('hidden');
   const card = el('div', '', 'display:flex;flex-direction:column;gap:8px');
   card.id = 'dmProfile';
+  card.style.cursor = 'pointer';
+  card.onclick = () => openProfile(f);
   const banner = el('div', '', 'height:90px;border-radius:10px;background:#5865f2 center/cover');
   if (f.banner) banner.style.backgroundImage = `url("${f.banner}")`;
   const avatar = el('img', '', 'width:72px;height:72px;border-radius:50%;object-fit:cover;margin-top:-44px;margin-left:10px;border:4px solid #1e2026;background:#2b2e37');
@@ -1020,6 +1024,10 @@ async function dmRequest(extra = {}) {
     return true;
   } catch (err) {
     if (extra.action) alert(err.message);
+    else if (id === dmId) {
+      dmShown = '';
+      document.getElementById('messages').textContent = `Não foi possível carregar a conversa: ${err.message}`;
+    }
     return false;
   }
 }
@@ -1105,7 +1113,7 @@ renderBadges = function () {
       if (lastSeenMsgs.has(key)) continue;
       const [type, id] = key.split(':');
       if (type === 'p') toast('Novo pedido de amizade');
-      else if (id !== dmId) toast(`Nova mensagem de ${friends.find(f => f.accountId === id).nickname}`);
+      else if (id !== dmId && !mutedNow(id)) toast(`Nova mensagem de ${friends.find(f => f.accountId === id).nickname}`);
     }
   }
   lastSeenMsgs = new Set([...(lastSeenMsgs || []), ...now]);
@@ -1570,6 +1578,7 @@ function drawServer() {
         : `padding:6px 8px;border-radius:6px;cursor:pointer;background:${c.id === channelId ? '#35373c' : 'none'}`);
     if (c.type === 'text') row.onclick = () => openChannel(c.id);
     if (c.type === 'voice') row.onclick = () => toast('As calls de servidor ainda não estão disponíveis.');
+    row.oncontextmenu = e => channelMenu(e, c);
     list.appendChild(row);
   });
   list.oncontextmenu = e => openMenu(e, createItems(serverId));
@@ -1719,6 +1728,124 @@ setInterval(() => {
     if (avatar) avatar.style.borderColor = isSpeaking(stream) ? '#23a55a' : '#333845';
   });
 }, 150);
+
+// ===== Perfil e menus =====
+const mutedNow = id => profile.mutes?.[id] === -1 || profile.mutes?.[id] > Date.now();
+
+function setPref(key, id, value) {
+  profile[key] = { ...profile[key], [id]: value };
+  saveProfile();
+  syncRev = '';
+  syncNow();
+}
+
+async function friendAction(path, body, done) {
+  try {
+    await api(path, { token: session.token, ...body });
+    if (done) toast(done);
+    syncRev = '';
+    syncNow();
+  } catch (err) { alert(err.message); }
+}
+
+const addByAccount = p => friendAction('/friends/request', { target: p.accountId }, 'Pedido enviado.');
+
+function userMenu(event, p) {
+  if (p.accountId === session.account.accountId) return event.preventDefault();
+  const friend = friends.find(f => f.accountId === p.accountId);
+  const at = { clientX: event.clientX, clientY: event.clientY, preventDefault() {}, stopPropagation() {} };
+  openMenu(event, [
+    ['Perfil', () => openProfile(p)],
+    ...(friend ? [
+      ['Mensagem', () => openDm(p.accountId)],
+      ...(friend.isFriend ? [['Iniciar chamada', () => enterCall('start', p.accountId)]] : [])
+    ] : []),
+    ['Adicionar apelido', () => {
+      const name = prompt('Apelido (vazio para remover):', profile.nicknames?.[p.accountId] || '');
+      if (name !== null) setPref('nicknames', p.accountId, name.trim().slice(0, 32));
+    }],
+    [profile.pinned?.[p.accountId] ? 'Desafixar' : 'Fixar', () => setPref('pinned', p.accountId, !profile.pinned?.[p.accountId])],
+    ['Silenciar  ▸', () => muteMenu(at, p.accountId)],
+    ['Copiar ID do usuário', () => navigator.clipboard.writeText(p.accountId)],
+    friend?.isFriend
+      ? ['Desfazer amizade', () => confirm(`Desfazer amizade com ${p.nickname}?`) && friendAction('/friends/remove', { accountId: p.accountId }), '#f23f43']
+      : ['Adicionar amigo', () => addByAccount(p)]
+  ]);
+}
+
+function openProfile(p) {
+  const friend = friends.find(f => f.accountId === p.accountId);
+  const back = el('div', '', 'position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:rgba(0,0,0,.75)');
+  back.onclick = e => e.target === back && back.remove();
+  const box = el('div', '', 'display:flex;flex-wrap:wrap;gap:24px;width:min(720px,94vw);height:min(600px,90vh);overflow:auto;padding:28px;border-radius:14px;background:linear-gradient(#1e2026,#15172b);border:1px solid rgba(255,255,255,.12);position:relative;align-content:flex-start');
+  const left = el('div', '', 'width:290px;background:#111318;border-radius:12px;overflow:hidden;padding-bottom:18px;min-height:100%');
+  const banner = el('div', '', 'height:110px;background:#5865f2 center/cover');
+  if (p.banner) banner.style.backgroundImage = `url("${p.banner}")`;
+  const avatar = el(p.avatar ? 'img' : 'div', '', 'display:block;width:96px;height:96px;margin:-50px 0 0 18px;border-radius:50%;object-fit:cover;background:#2b2e37;border:6px solid #111318');
+  if (p.avatar) avatar.src = p.avatar;
+  const info = el('div', '', 'padding:8px 18px');
+  const actions = el('div', '', 'display:flex;gap:8px;margin:12px 0');
+  const button = (label, action) => {
+    const btn = el('button', label);
+    btn.className = 'chip-btn';
+    btn.onclick = action;
+    actions.appendChild(btn);
+  };
+  if (p.accountId !== session.account.accountId) {
+    if (friend) button('💬 Mensagem', () => { back.remove(); openDm(p.accountId); });
+    if (!friend?.isFriend) button('Adicionar', () => addByAccount(p));
+    button('⋯', e => userMenu(e, p));
+  }
+  const note = el('textarea', '', 'width:100%;margin-top:4px;background:transparent;color:#f2f3f5;border:1px solid #333845;border-radius:6px;padding:6px');
+  note.placeholder = 'Clique para adicionar uma nota';
+  note.value = profile.notes?.[p.accountId] || '';
+  note.onchange = () => setPref('notes', p.accountId, note.value.slice(0, 200));
+  info.append(el('h2', p.nickname, 'margin:0'), el('div', `@${p.username}`, 'opacity:.7'), actions,
+    el('div', p.bio || '', 'white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:14px'),
+    el('div', 'Nota (visível apenas para você)', 'font-size:12px;opacity:.7'), note);
+  left.append(banner, avatar, info);
+  const mutual = servers.filter(s => s.members.some(m => m.accountId === p.accountId));
+  const right = el('div', '', 'flex:1;min-width:220px');
+  right.append(el('strong', `${mutual.length} servidores em comum`, 'display:block;border-bottom:1px solid #333845;padding-bottom:10px;margin-bottom:10px'),
+    ...mutual.map(s => el('div', s.name, 'padding:12px;margin-bottom:6px;border-radius:8px;background:rgba(255,255,255,.06)')));
+  const close = el('button', '✕', 'position:absolute;top:8px;right:8px');
+  close.className = 'settings-close';
+  close.onclick = () => back.remove();
+  box.append(left, right, close);
+  back.appendChild(box);
+  document.body.appendChild(back);
+}
+
+function channelMenu(event, c) {
+  const owner = servers.find(s => s.id === serverId)?.owner === session.account.accountId;
+  const change = (action, extra = {}) => serverAction({ action, id: serverId, channel: c.id, ...extra });
+  openMenu(event, [
+    ...(owner ? [
+      ['Renomear', () => { const name = prompt('Novo nome:', c.name); if (name?.trim()) change('rename', { name }); }],
+      ['Duplicar', () => change('duplicate')],
+      ...createItems(serverId),
+      ['Excluir', async () => {
+        if (!confirm(`Excluir ${c.name}?`)) return;
+        await change('delete');
+        if (channelId === c.id) openServer(serverId);
+      }, '#f23f43']
+    ] : []),
+    ['Copiar ID do canal', () => navigator.clipboard.writeText(c.id)]
+  ]);
+}
+
+const plainRow = friendRow;
+friendRow = function (f, extra, actions = []) {
+  const row = plainRow(f, extra, actions);
+  if (!actions.length) {
+    row.oncontextmenu = e => userMenu(e, f);
+    if (f.isFriend === undefined) {
+      row.style.cursor = 'pointer';
+      row.onclick = () => openProfile(f);
+    }
+  }
+  return row;
+};
 
 // ===== Inicialização (no final, depois de tudo declarado) =====
 renderServers();
