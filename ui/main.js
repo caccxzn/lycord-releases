@@ -605,7 +605,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://troy-vacation-bidder-kim.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://gpl-big-jul-knights.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
@@ -1887,10 +1887,20 @@ function dropPeer(id) {
   peers.delete(id);
 }
 
+// Tira o meu nome das listas de todos os canais de voz, menos do atual
+function forgetMe(me, keep) {
+  servers.forEach(s => s.channels.forEach(c => {
+    if (c.voice && c.id !== keep) c.voice = c.voice.filter(m => m.accountId !== me);
+  }));
+  syncRev = ''; // pede a lista atualizada ao servidor
+  if (serverId) drawServer();
+}
+
 function leaveVoice() {
   if (!voice) return;
   const old = voice;
   voice = null;
+  forgetMe(old.me);
   if (session) voiceApi('leave', {}, old).catch(() => {});
   [...peers.keys()].forEach(dropPeer);
   tiles.clear();
@@ -1906,10 +1916,11 @@ async function joinVoice(channel) {
     leaveVoice();
     mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: noiseOn } });
     mic.getTracks().forEach(t => t.enabled = !muted);
-    const next = { serverId, channelId: channel.id, name: channel.name, members: [] };
+    const next = { serverId, channelId: channel.id, name: channel.name, members: [], me: myId() };
     await voiceApi('join', {}, next);
     voice = next;
     voiceOpen = true;
+    forgetMe(voice.me, channel.id);
     drawCall();
     pollVoice();
   } catch (err) { alert(`Não foi possível entrar na call: ${err.message}`); }
@@ -1973,9 +1984,6 @@ async function pollVoice() {
     for (const [id, p] of peers) if (!members.some(m => m.accountId === id && m.joinId === p.joinId)) dropPeer(id);
     for (const m of members) if (m.accountId !== myId() && !peers.has(m.accountId)) createVoicePeer(m, mine.joinId);
     for (const s of signals) if (peers.has(s.from)) await voiceSignal(peers.get(s.from), s.signal);
-    const channel = servers.find(x => x.id === v.serverId)?.channels.find(c => c.id === v.channelId);
-    if (channel) channel.voice = members;
-    if (serverId) drawServer();
     drawVoice();
   } catch (err) {
     if (/indisponível/.test(err.message)) leaveVoice();
@@ -2122,6 +2130,43 @@ switchView = function (view, title) {
   voiceOpen = false;
   viewBeforeVoice(view, title);
   drawVoice();
+};
+
+// ===== Lista de quem está em cada call, sempre igual à do servidor =====
+let voiceVersion = 0, joinChain = Promise.resolve();
+
+// Muda a lista na hora do clique, sem esperar o servidor
+function placeMe() {
+  voiceVersion++;
+  servers.forEach(srv => srv.channels.forEach(c => {
+    if (c.type !== 'voice') return;
+    c.voice = (c.voice || []).filter(m => m.accountId !== session?.account.accountId);
+    if (voice?.channelId === c.id) {
+      c.voice.push({ accountId: session.account.accountId, nickname: profile.nickname, avatar: profile.avatar, muted, sharing: !!screenStream });
+    }
+  }));
+  if (serverId) drawServer();
+}
+
+async function refreshVoiceList() {
+  if (!session || !serverId) return;
+  const id = serverId, version = voiceVersion;
+  try {
+    const { channels } = await api('/voice', { token: session.token, id, action: 'state' });
+    if (id !== serverId || version !== voiceVersion) return; // resposta antiga
+    servers.find(s => s.id === id)?.channels.forEach(c => { if (channels[c.id]) c.voice = channels[c.id]; });
+    drawServer();
+  } catch {}
+}
+setInterval(refreshVoiceList, 1000);
+
+const leaveVoiceRoom = leaveVoice;
+leaveVoice = () => { if (!voice) return; leaveVoiceRoom(); placeMe(); };
+const joinVoiceRoom = joinVoice;
+// Um clique por vez: dois cliques rápidos não abrem duas calls
+joinVoice = channel => {
+  joinChain = joinChain.then(async () => { await joinVoiceRoom(channel); placeMe(); refreshVoiceList(); });
+  return joinChain;
 };
 
 // ===== Inicialização (no final, depois de tudo declarado) =====
