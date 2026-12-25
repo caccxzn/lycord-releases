@@ -605,7 +605,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://holders-textiles-shareware-rico.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://uniform-between-training-med.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
