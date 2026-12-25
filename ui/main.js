@@ -605,7 +605,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://obj-joined-wrestling-signature.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://bikes-settle-reduced-signing.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
@@ -2179,9 +2179,9 @@ function applyTheme(name) {
 applyTheme(localStorage.getItem('lycord_theme') || '');
 
 // ===== Botões laterais do mouse (voltar/avançar) desativados =====
-['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'auxclick'].forEach(type =>
+['mousedown', 'mouseup', 'auxclick'].forEach(type =>
   window.addEventListener(type, e => {
-    if (e.button === 3 || e.button === 4) {
+    if (e.button === 1 || e.button === 3 || e.button === 4) { // meio e laterais
       e.preventDefault();
     }
   }, true));
@@ -2295,7 +2295,7 @@ document.addEventListener('contextmenu', e => {
 // ===== Voz: dispositivos e aperte para falar =====
 let pttHeld = false, recording = false;
 const $ = id => document.getElementById(id);
-const keyName = code => code?.startsWith('Mouse') ? `MOUSE${Number(code.slice(5)) + 1}` : code;
+const keyName = code => code?.startsWith('Mouse') ? `MOUSE${[1, 3, 2, 4, 5][code.slice(5)] || Number(code.slice(5)) + 1}` : code;
 
 function applyMic() {
   mic?.getAudioTracks().forEach(t => t.enabled = !muted && (!audioPrefs.ptt || pttHeld));
