@@ -724,3 +724,10 @@ textarea { resize: vertical; margin-top: 6px; }
 .messages .msg .mini-btn { visibility: hidden; padding: 0 6px; }
 .messages .msg:hover .mini-btn { visibility: visible; }
 .composer { margin: 0 16px 12px; }
+
+/* ===== Barra de rolagem fina ===== */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, .35); border: 2px solid transparent; border-radius: 8px; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: rgba(0, 0, 0, .6); }
+::-webkit-scrollbar-button { display: none; }

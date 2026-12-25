@@ -605,7 +605,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://humanities-tell-jason-dimensional.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://def-calibration-airports-packed.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
@@ -1994,11 +1994,35 @@ function voiceTile(stream) {
   return tiles.get(stream.id);
 }
 
-// Cheia quando o canal de voz está aberto; faixa no topo quando há um chat aberto
+let voiceCorner = 'br';
+function snapVoice() {
+  voiceGrid.style.left = `${voiceCorner[1] === 'l' ? 16 : innerWidth - voiceGrid.offsetWidth - 16}px`;
+  voiceGrid.style.top = `${voiceCorner[0] === 't' ? 16 : innerHeight - voiceGrid.offsetHeight - 16}px`;
+}
+const voiceFloating = () => voiceGrid.parentNode === document.body;
+
+voiceGrid.onpointerdown = e => {
+  if (!voiceFloating() || e.target.closest('button')) return;
+  const dx = e.clientX - voiceGrid.offsetLeft, dy = e.clientY - voiceGrid.offsetTop;
+  voiceGrid.setPointerCapture(e.pointerId);
+  voiceGrid.style.transition = 'none';
+  voiceGrid.onpointermove = m => {
+    voiceGrid.style.left = `${m.clientX - dx}px`;
+    voiceGrid.style.top = `${m.clientY - dy}px`;
+  };
+  voiceGrid.onpointerup = voiceGrid.onpointercancel = () => {
+    voiceGrid.onpointermove = null;
+    voiceGrid.style.transition = 'left .35s cubic-bezier(.2,.9,.3,1.2), top .35s cubic-bezier(.2,.9,.3,1.2)';
+    voiceCorner = (voiceGrid.offsetTop + voiceGrid.offsetHeight / 2 < innerHeight / 2 ? 't' : 'b') +
+      (voiceGrid.offsetLeft + voiceGrid.offsetWidth / 2 < innerWidth / 2 ? 'l' : 'r');
+    snapVoice();
+  };
+};
+window.addEventListener('resize', () => voiceFloating() && snapVoice());
+
+// Cheia no canal de voz; em qualquer outra tela vira janelinha flutuante
 function drawVoice() {
-  const here = !!voice && serverId === voice.serverId;
-  const full = here && voiceOpen;
-  voiceGrid.style.display = here ? 'flex' : 'none';
+  const full = !!voice && serverId === voice.serverId && voiceOpen;
   if (serverId) {
     document.getElementById('messages').style.display = full ? 'none' : '';
     document.querySelector('.composer').style.display = full || !channelId ? 'none' : '';
@@ -2006,12 +2030,19 @@ function drawVoice() {
     document.querySelector('.stage-body').style.gridTemplateColumns = full ? '1fr' : '';
     if (full) document.getElementById('stageTitle').textContent = `🔊 ${voice.name}`;
   }
-  if (!here) return;
-  Object.assign(voiceGrid.style, full ? { flex: '1', height: 'auto' } : { flex: '0 0 220px', height: '220px' });
+  if (!voice) { voiceGrid.style.display = 'none'; voiceDrawn = ''; return; }
+  const home = full ? document.getElementById('chatView') : document.body;
+  if (voiceGrid.parentNode !== home) {
+    home.prepend(voiceGrid);
+    voiceDrawn = '';
+  }
+  Object.assign(voiceGrid.style, { display: 'flex', touchAction: 'none' }, full
+    ? { position: 'static', flex: '1', width: 'auto', height: 'auto', maxHeight: '', cursor: 'default', zIndex: '', border: '0', borderRadius: '0' }
+    : { position: 'fixed', flex: '', width: '280px', height: 'auto', maxHeight: '60vh', cursor: 'grab', zIndex: '900', border: '1px solid #333845', borderRadius: '12px' });
   const state = JSON.stringify([full, voice.members.map(m => [m.accountId, m.muted, m.sharing]), muted, !!cam, !!screenStream]);
   if (state === voiceDrawn) return;
   voiceDrawn = state;
-  const size = full ? 'flex:1 1 300px;max-width:48%;height:220px' : 'width:200px;height:130px';
+  const size = full ? 'flex:1 1 300px;max-width:48%;height:220px' : 'width:124px;height:96px';
   const cards = voice.members.map(m => {
     const card = el('div', '', `position:relative;${size};display:grid;place-items:center;background:#1e2026;border:2px solid transparent;border-radius:10px`);
     card.dataset.id = m.accountId;
@@ -2028,8 +2059,11 @@ function drawVoice() {
     return video;
   });
   const bar = el('div', '', 'width:100%;display:flex;gap:8px;justify-content:center');
-  [[muted ? 'Ativar mic' : 'Mutar', toggleMute], [cam ? 'Desligar câmera' : 'Câmera', toggleCam],
+  const v = voice;
+  (full ? [[muted ? 'Ativar mic' : 'Mutar', toggleMute], [cam ? 'Desligar câmera' : 'Câmera', toggleCam],
     ...(screenStream ? [] : [['Transmitir tela', toggleShare]]), ['Desconectar', leaveVoice, '#da373c']]
+    : [['Abrir', () => { if (serverId !== v.serverId) openServer(v.serverId); voiceOpen = true; }],
+      [muted ? 'Ativar mic' : 'Mutar', toggleMute], ['Sair', leaveVoice, '#da373c']])
     .forEach(([label, action, color = '#2b2e37']) => {
       const btn = el('button', label, `border:0;border-radius:8px;padding:9px 14px;color:#fff;cursor:pointer;background:${color}`);
       btn.onclick = () => { action(); voiceDrawn = ''; drawVoice(); };
@@ -2037,6 +2071,7 @@ function drawVoice() {
     });
   voiceGrid.replaceChildren(...videos, ...cards, bar);
   videos.forEach(v => v.play().catch(() => {}));
+  if (!full && !voiceGrid.onpointermove) snapVoice();
 }
 
 const liveBadge = css => el('span', 'AO VIVO', `background:#da373c;color:#fff;font-size:10px;font-weight:700;border-radius:999px;padding:2px 7px;${css}`);
@@ -2072,9 +2107,9 @@ switchView = function (view, title) {
   document.querySelector('.activity-pane').style.display = '';
   document.querySelector('.stage-body').style.gridTemplateColumns = '';
   document.getElementById('messages').style.display = '';
-  voiceGrid.style.display = 'none';
   voiceOpen = false;
   viewBeforeVoice(view, title);
+  drawVoice();
 };
 
 // ===== Inicialização (no final, depois de tudo declarado) =====
