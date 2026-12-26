@@ -605,7 +605,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://committees-nova-spare-fuji.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://transaction-sue-ranks-designer.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let pendingRegistration = null;
 let session = null;
@@ -1153,7 +1153,7 @@ function layoutCall() {
     position: floating || max ? 'fixed' : 'relative',
     inset: max ? '0' : callBox.style.inset,
     height: floating ? 'auto' : max ? '100vh' : callMode === 'min' ? 'auto' : `${callHeight}px`,
-    width: floating ? '280px' : max ? '100vw' : 'auto',
+    width: floating ? (call && !call.joined ? '420px' : '300px') : max ? '100vw' : 'auto',
     zIndex: floating || max ? '900' : ''
   });
   if (!max && !floating) callBox.style.inset = '';
@@ -1433,35 +1433,43 @@ function drawCall() {
     callDrawn = '';
   }
 
-  const state = [sharing, call.peer, call.joined, !!call.peerJoinId, muted, camOn, callMode, profile.avatar].join();
+  // quem saiu ou ignorou só vê a chamada dentro da DM
+  if (call.ignored && !call.joined && !inline) { callBox.remove(); callDrawn = ''; return; }
+  const state = [sharing, call.peer, call.joined, call.ignored, !!call.peerJoinId, muted, deafened, camOn, profile.avatar, inline].join();
   if (state !== callDrawn) {
     callDrawn = state;
     const friend = friends.find(f => f.accountId === call.peer);
     const name = friend?.nickname || 'Amigo';
-    callHead.textContent = !call.joined ? `${name} está ligando` : call.peerJoinId ? `Em ligação com ${name}` : `Chamando ${name}...`;
+    callHead.textContent = call.joined ? (call.peerJoinId ? '' : `Chamando ${name}...`)
+      : call.ignored ? `${name} está na chamada` : `${name} está ligando`;
     callPeople.replaceChildren(...[[profile.avatar, profile.nickname, call.joined], [friend?.avatar, name, !!call.peerJoinId]].map(([src, title, on]) => {
-      const img = el(src ? 'img' : 'div', src ? '' : title.slice(0, 2).toUpperCase(), `display:grid;place-items:center;width:64px;height:64px;border-radius:50%;object-fit:cover;background:var(--s3);border:3px solid var(--s4);opacity:${on ? 1 : .5}`);
+      const img = el(src ? 'img' : 'div', src ? '' : title.slice(0, 2).toUpperCase(), `display:${call.joined || on ? 'grid' : 'none'};place-items:center;width:80px;height:80px;border-radius:50%;object-fit:cover;background:#2b2e37;border:3px solid transparent;opacity:${on ? 1 : .4}`);
       if (src) img.src = src;
       img.title = title;
       return img;
     }));
-    const button = (label, action, color = 'var(--s3)') => {
-      const btn = el('button', label, `border:0;border-radius:8px;padding:10px 14px;cursor:pointer;color:${color.startsWith('var') ? 'var(--text)' : '#fff'};background:${color}`);
-      btn.onclick = action;
-      return btn;
-    };
-    const open = inline ? [] : [button('Abrir', () => openDm(call.peer))];
-    callButtons.replaceChildren(...(call.joined ? [
-      button(muted ? 'Ativar mic' : 'Mutar', toggleMute),
-      button(camOn ? 'Desligar câmera' : 'Câmera', toggleCam),
-      sharing ? shareControls() : button('Transmitir tela', toggleShare),
-      ...open,
-      button('Desligar', endCall, '#da373c')
-    ] : [
-      button('Juntar-se à chamada', () => enterCall('join', call.peer), '#23a55a'),
-      button('Ignorar', ignoreCall, '#da373c')
-    ]));
+    const micBtn = iconButton(muted ? 'micOff' : 'mic', muted ? 'Ativar microfone' : 'Mutar', toggleMute, muted);
+    if (call.joined) {
+      callButtons.replaceChildren(
+        buttonGroup(micBtn, iconButton('down', 'Opções de voz', voiceMenu), iconButton(camOn ? 'cam' : 'camOff', 'Câmera', toggleCam)),
+        buttonGroup(sharing ? shareControls() : iconButton('screen', 'Transmitir tela', toggleShare),
+          iconButton(deafened ? 'headOff' : 'head', deafened ? 'Ativar áudio' : 'Desativar áudio', toggleDeafen, deafened),
+          ...(inline ? [] : [iconButton('open', 'Abrir conversa', () => openDm(call.peer))])),
+        iconButton('phone', 'Desligar', endCall, false, 'width:64px;background:#da373c;color:#fff'));
+    } else {
+      const round = 'width:52px;height:52px;border-radius:50%;';
+      const join = el('button', 'Entrar na chamada', 'border:0;border-radius:999px;height:52px;padding:0 34px;font-size:16px;cursor:pointer;background:#23d366;color:#fff');
+      join.onclick = () => enterCall('join', call.peer);
+      callButtons.replaceChildren(
+        iconButton(muted ? 'micOff' : 'mic', 'Entrar com o microfone ligado ou mutado', toggleMute, false, `${round}background:${muted ? '#3b4440' : '#fff'};color:${muted ? '#f23f43' : '#000'}`),
+        join,
+        iconButton(deafened ? 'headOff' : 'head', 'Desativar áudio', toggleDeafen, false, `${round}background:${deafened ? '#da373c' : '#3b4440'};color:#fff`),
+        ...(call.ignored ? [] : [iconButton('close', 'Ignorar', ignoreCall, false, `${round}background:transparent;color:#aaa`)]));
+    }
+    callButtons.style.alignItems = 'center';
   }
+  callBox.style.background = '#000';
+  callBox.style.color = '#fff';
   layoutCall();
   if (!inline && !callBox.onpointermove) snap();
 }
@@ -2372,6 +2380,84 @@ if (audioPrefs.speaker) { mixer = new AudioContext(); mixer.setSinkId?.(audioPre
 const tabBeforeDevices = selectSettingsTab;
 selectSettingsTab = tab => { tabBeforeDevices(tab); if (tab === 'voice') { listDevices(); showPtt(); } };
 showPtt();
+
+// ===== Ícones e botões de ligação =====
+const PATHS = {
+  mic: 'M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3',
+  head: 'M4 17v-5a8 8 0 0 1 16 0v5M4 14h3v6H4zM17 14h3v6h-3z',
+  cam: 'M3 7h12v10H3zM15 11l6-4v10l-6-4',
+  screen: 'M3 4h18v12H3zM8 20h8M12 16v4M9 11l3-3 3 3M12 8v5',
+  phone: 'M3 15c5-6 13-6 18 0l-3 3-3-2v-3a10 10 0 0 0-6 0v3l-3 2z',
+  down: 'M6 9l6 6 6-6', close: 'M6 6l12 12M18 6L6 18', open: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6'
+};
+const svg = name => {
+  const off = name.endsWith('Off');
+  return `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><path d="${PATHS[name.replace('Off', '')]}${off ? 'M3 3l18 18' : ''}"/></svg>`;
+};
+function iconButton(icon, title, action, red = false, css = '') {
+  const btn = el('button', '', `display:grid;place-items:center;min-width:44px;height:44px;border:0;border-radius:10px;cursor:pointer;background:${red ? 'rgba(242,63,67,.2)' : 'transparent'};color:${red ? '#f23f43' : '#fff'};${css}`);
+  btn.innerHTML = svg(icon);
+  btn.title = title;
+  btn.onclick = e => { e.stopPropagation(); action(e); };
+  return btn;
+}
+function buttonGroup(...items) {
+  const group = el('div', '', 'display:flex;align-items:center;gap:2px;padding:3px;border:1px solid #3a3c43;border-radius:12px');
+  group.append(...items);
+  return group;
+}
+
+async function deviceMenu(event, kind, key) {
+  const devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === kind && d.deviceId !== 'default');
+  openMenu(event, [['Padrão do Windows', ''], ...devices.map((d, i) => [d.label || `Dispositivo ${i + 1}`, d.deviceId])]
+    .map(([label, id]) => [`${(audioPrefs[key] || '') === id ? '✓ ' : ''}${label}`, () => {
+      audioPrefs[key] = id;
+      saveAudio();
+      if (key === 'speaker') { mixer ||= new AudioContext(); mixer.setSinkId?.(id).catch(() => {}); }
+      else toast('O microfone novo vale a partir da próxima chamada.');
+    }]));
+}
+
+function voiceMenu(event) {
+  const at = { clientX: event.clientX, clientY: event.clientY, preventDefault() {}, stopPropagation() {} };
+  openMenu(event, [
+    ['Dispositivo de entrada  ▸', () => deviceMenu(at, 'audioinput', 'mic')],
+    ['Dispositivo de saída  ▸', () => deviceMenu(at, 'audiooutput', 'speaker')],
+    [`${audioPrefs.ptt ? '☑' : '☐'} Aperte para falar`, () => { audioPrefs.ptt = !audioPrefs.ptt; saveAudio(); showPtt(); }],
+    [`${deafened ? '☑' : '☐'} Desativar áudio`, toggleDeafen],
+    ['⚙ Configurações de voz', () => openSettings('voice')]
+  ]);
+  const menu = document.getElementById('popMenu');
+  const slider = el('input', '', 'width:100%');
+  Object.assign(slider, { type: 'range', min: 0, max: 200, value: audioPrefs.output ?? 100 });
+  slider.oninput = () => { audioPrefs.output = Number(slider.value); saveAudio(); };
+  slider.onclick = e => e.stopPropagation();
+  menu.append(el('div', 'Volume de saída', 'padding:6px 8px;font-size:13px'), slider);
+  menu.style.top = `${Math.max(8, Math.min(event.clientY, innerHeight - menu.offsetHeight - 8))}px`;
+}
+
+function paintAudio() {
+  for (const [id, icon, on] of [['muteBtn', 'mic', muted], ['deafenBtn', 'head', deafened]]) {
+    const btn = document.getElementById(id);
+    btn.classList.toggle('active', on);
+    btn.innerHTML = svg(on ? `${icon}Off` : icon);
+  }
+  applyMic();
+  callVideos.querySelectorAll('video').forEach(v => v.muted = deafened || v.srcObject === screenStream);
+  peers.forEach(p => p.streams.forEach(x => x.audio.muted = deafened));
+  applyVolumes();
+  callDrawn = voiceDrawn = '';
+  drawCall();
+  drawVoice();
+}
+// Desativar o áudio também muta o microfone; reativar devolve os dois
+toggleDeafen = () => { deafened = !deafened; muted = deafened; paintAudio(); };
+toggleMute = () => {
+  if (deafened) return toggleDeafen();
+  muted = !muted;
+  paintAudio();
+};
+paintAudio();
 
 // ===== Inicialização (no final, depois de tudo declarado) =====
 renderServers();
