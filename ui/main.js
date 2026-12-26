@@ -605,8 +605,9 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://simulations-leonard-exceptional-periodic.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://lauderdale-warrior-divx-jerusalem.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
+let serverUrl = AUTH_API_URL; // muda sozinho se o servidor trocar de endereço
 let pendingRegistration = null;
 let session = null;
 let syncRev = '';
@@ -630,7 +631,7 @@ function setAuthMode(mode) {
 async function api(path, body) {
   let res;
   try {
-    res = await fetch(AUTH_API_URL + path, {
+    res = await fetch(serverUrl + path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -2458,6 +2459,74 @@ toggleMute = () => {
   paintAudio();
 };
 paintAudio();
+
+// ===== Tela "Conectando ao servidor" =====
+const PUBLISHED_UI = 'https://raw.githubusercontent.com/caccxzn/lycord-releases/main/ui/main.js';
+let failures = 0, checking = false;
+
+async function serverAlive(url) {
+  try {
+    const res = await fetch(`${url}/sync`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      signal: AbortSignal.timeout(6000)
+    });
+    return res.status === 401; // resposta do próprio servidor do Lycord
+  } catch { return false; }
+}
+
+// Lê no GitHub o endereço que o servidor publicou por último
+async function publishedUrl() {
+  try {
+    const res = await fetch(`${PUBLISHED_UI}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    return (await res.text()).match(/const AUTH_API_URL = 'https://lauderdale-warrior-divx-jerusalem.trycloudflare.com']+)'/)?.[1];
+  } catch { return null; }
+}
+
+function connectingScreen(show) {
+  const current = document.getElementById('connecting');
+  if (!show) return current?.remove();
+  if (current) return;
+  const screen = el('div', '', 'position:fixed;inset:0;z-index:2000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:#282b30;color:#fff;font-style:italic;font-size:17px;text-transform:uppercase');
+  screen.id = 'connecting';
+  const logo = document.querySelector('.server-rail > .server-pill');
+  const cat = el('div', '', 'width:150px;height:150px;border-radius:50%;background-position:center;background-size:cover');
+  cat.style.backgroundImage = getComputedStyle(logo).backgroundImage;
+  cat.animate([{ transform: 'rotate(-10deg) scale(.95)' }, { transform: 'rotate(10deg) scale(1.05)' }],
+    { duration: 1200, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
+  const bar = el('div', '', 'width:262px;height:11px;border-radius:9px;background:#3d4045;overflow:hidden');
+  const fill = el('div', '', 'width:35%;height:100%;border-radius:9px;background:#7a8290');
+  fill.animate([{ transform: 'translateX(-100%)' }, { transform: 'translateX(290%)' }], { duration: 1400, iterations: Infinity });
+  bar.appendChild(fill);
+  screen.append(cat, el('div', 'Conectando ao servidor...'), bar);
+  document.body.appendChild(screen);
+}
+
+async function checkConnection() {
+  if (checking) return;
+  checking = true;
+  let ok = navigator.onLine !== false && await serverAlive(serverUrl);
+  if (!ok && ++failures >= 2) {
+    connectingScreen(true);
+    const url = await publishedUrl();
+    if (url && url !== serverUrl && await serverAlive(url)) {
+      serverUrl = url;
+      ok = true;
+    }
+  }
+  if (ok) {
+    failures = 0;
+    if (document.getElementById('connecting')) {
+      connectingScreen(false);
+      syncRev = '';
+      syncNow();
+    }
+  }
+  checking = false;
+}
+setInterval(checkConnection, 4000);
+window.addEventListener('offline', () => connectingScreen(true));
+window.addEventListener('online', checkConnection);
+checkConnection();
 
 // ===== Inicialização (no final, depois de tudo declarado) =====
 renderServers();
