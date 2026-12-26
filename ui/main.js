@@ -605,7 +605,7 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://del-stands-saved-birds.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://universal-massage-permission-acdbentity.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let serverUrl = AUTH_API_URL; // muda sozinho se o servidor trocar de endereço
 let pendingRegistration = null;
@@ -2487,7 +2487,7 @@ async function serverAlive(url) {
 async function publishedUrl() {
   try {
     const res = await fetch(`${PUBLISHED_UI}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
-    return (await res.text()).match(/const AUTH_API_URL = 'https://del-stands-saved-birds.trycloudflare.com']+)'/)?.[1];
+    return (await res.text()).match(/AUTH_API_URL = '([^']+)'/)?.[1];
   } catch { return null; }
 }
 
