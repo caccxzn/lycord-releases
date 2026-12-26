@@ -605,13 +605,14 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-const AUTH_API_URL = 'https://lauderdale-warrior-divx-jerusalem.trycloudflare.com'; // troque pela URL do servidor publicado
+const AUTH_API_URL = 'https://del-stands-saved-birds.trycloudflare.com'; // troque pela URL do servidor publicado
 const SESSION_KEY = 'lycord_session_v2';
 let serverUrl = AUTH_API_URL; // muda sozinho se o servidor trocar de endereço
 let pendingRegistration = null;
 let session = null;
 let syncRev = '';
 const outgoingRequests = [];
+let synced = false, syncError = '';
 
 function setAuthFeedback(msg, ok = false) {
   const el = document.getElementById('authFeedback');
@@ -634,7 +635,8 @@ async function api(path, body) {
     res = await fetch(serverUrl + path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20000)
     });
   } catch {
     throw new Error('Servidor de autenticação desligado ou inacessível.');
@@ -680,6 +682,7 @@ function applyAccount(account) {
 
 function clearFriends() {
   syncRev = '';
+  synced = false;
   friends.length = pendingRequests.length = outgoingRequests.length = 0;
   renderBadges();
   renderDms();
@@ -708,7 +711,6 @@ async function syncNow() {
     await pushQueue;
     const res = await api('/sync', { token, rev: syncRev });
     if (session?.token !== token || changes !== localChanges || !res.data) return;
-    syncRev = res.rev;
     const { account, incoming, outgoing } = res.data;
     friends.splice(0, friends.length, ...res.data.friends
       .map(f => ({ ...f, nickname: account.profile?.nicknames?.[f.accountId] || f.nickname }))
@@ -720,7 +722,13 @@ async function syncNow() {
     renderBadges();
     renderDms();
     renderFriends();
-  } catch {}
+    syncRev = res.rev;
+    synced = true;
+    syncError = '';
+  } catch (err) {
+    syncError = err.message;
+    console.error(err);
+  }
 }
 setInterval(syncNow, 5000);
 
@@ -1110,7 +1118,8 @@ function toast(text) {
 const baseBadges = renderBadges;
 renderBadges = function () {
   baseBadges();
-  if (!syncRev) { lastSeenMsgs = null; return; }
+  if (!session) { lastSeenMsgs = null; return; }
+  if (!friends.length && !pendingRequests.length) return;
   const now = new Set([
     ...friends.filter(f => f.last && f.last.from === f.accountId).map(f => `m:${f.accountId}:${f.last.id}`),
     ...pendingRequests.map(f => `p:${f.accountId}`)
@@ -2478,7 +2487,7 @@ async function serverAlive(url) {
 async function publishedUrl() {
   try {
     const res = await fetch(`${PUBLISHED_UI}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
-    return (await res.text()).match(/const AUTH_API_URL = 'https://lauderdale-warrior-divx-jerusalem.trycloudflare.com']+)'/)?.[1];
+    return (await res.text()).match(/const AUTH_API_URL = 'https://del-stands-saved-birds.trycloudflare.com']+)'/)?.[1];
   } catch { return null; }
 }
 
@@ -2497,7 +2506,9 @@ function connectingScreen(show) {
   const fill = el('div', '', 'width:35%;height:100%;border-radius:9px;background:#7a8290');
   fill.animate([{ transform: 'translateX(-100%)' }, { transform: 'translateX(290%)' }], { duration: 1400, iterations: Infinity });
   bar.appendChild(fill);
-  screen.append(cat, el('div', 'Conectando ao servidor...'), bar);
+  const detail = el('div', '', 'font-size:12px;opacity:.7;text-transform:none;max-width:80%;text-align:center');
+  detail.className = 'detail';
+  screen.append(cat, el('div', 'Conectando ao servidor...'), bar, detail);
   document.body.appendChild(screen);
 }
 
@@ -2507,6 +2518,7 @@ async function checkConnection() {
   let ok = navigator.onLine !== false && await serverAlive(serverUrl);
   if (!ok && ++failures >= 2) {
     connectingScreen(true);
+    synced = false;
     const url = await publishedUrl();
     if (url && url !== serverUrl && await serverAlive(url)) {
       serverUrl = url;
@@ -2515,11 +2527,15 @@ async function checkConnection() {
   }
   if (ok) {
     failures = 0;
-    if (document.getElementById('connecting')) {
-      connectingScreen(false);
+    // Conectado mas sem dados na tela: carrega tudo de novo
+    if (session && (!synced || document.getElementById('connecting'))) {
+      connectingScreen(true);
+      pushQueue = Promise.resolve();
       syncRev = '';
-      syncNow();
+      await syncNow();
     }
+    if (!session || synced) connectingScreen(false);
+    else if (syncError) document.querySelector('#connecting .detail').textContent = syncError;
   }
   checking = false;
 }
